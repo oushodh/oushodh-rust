@@ -11,7 +11,9 @@ pub enum ErrorCode {
     Unauthorized,
     /// The key's account has no active plan.
     PlanExpired,
-    /// The medicine is beyond the medicines your plan reads.
+    /// The medicine was beyond the medicines the plan read.
+    ///
+    /// Deprecated: the API no longer sends `plan_limit`: every plan reads the full catalogue.
     PlanLimit,
     /// No medicine or picture has that name.
     NotFound,
@@ -66,7 +68,7 @@ pub enum Error {
     /// `401 unauthorized`.
     #[error("unauthorized: {0}")]
     Unauthorized(ApiError),
-    /// `403 plan_expired` or `403 plan_limit`.
+    /// `403 plan_expired`.
     #[error("forbidden: {0}")]
     Forbidden(ApiError),
     /// `404 not_found`.

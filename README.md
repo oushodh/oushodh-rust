@@ -201,7 +201,7 @@ Every call returns `oushodh::Result<T>`. An error answer from the API carries it
 | --------------------- | ------ | ---------------------------------- |
 | `Error::BadRequest`   | 400    | `BadRequest`                       |
 | `Error::Unauthorized` | 401    | `Unauthorized`                     |
-| `Error::Forbidden`    | 403    | `PlanExpired` or `PlanLimit`       |
+| `Error::Forbidden`    | 403    | `PlanExpired`                      |
 | `Error::NotFound`     | 404    | `NotFound`                         |
 | `Error::RateLimited`  | 429    | `RateLimited` or `QuotaExceeded`   |
 | `Error::Server`       | 5xx    | `Internal`                         |
@@ -221,7 +221,7 @@ use oushodh::{Error, ErrorCode};
 match client.get_medicine("MED-999999").await {
     Ok(medicine) => println!("{}", medicine.product_name),
     Err(Error::NotFound(_)) => println!("No medicine has that ID."),
-    Err(e) if e.code() == Some(ErrorCode::PlanLimit) => println!("The medicine is beyond your plan."),
+    Err(e) if e.code() == Some(ErrorCode::PlanExpired) => println!("The account has no active plan."),
     Err(e) => return Err(e),
 }
 # Ok(())
@@ -244,14 +244,16 @@ requests your account may make in a month. See [Rate limits](https://oushodh.dev
 
 Every route is a `GET`, so a retry is always safe.
 
-## Plan limits
+## Plans
 
-Developer reads the first 5,000 medicines and Team the first 20,000, in the order of their permanent number. Agency
-and Custom read all of them.
+Every plan reads every medicine: lists, search, lookups by ID, images and `updated_since` sync. Plans differ in
+requests a month, requests a minute per key, the number of API keys, and how many production apps the licence allows
+(Developer 1, Team up to 5, Agency unlimited, Custom as agreed in writing). The production-app limit is a licence
+term: the API does not enforce it.
 
-Lists and search leave out the medicines beyond your plan's number. A lookup by ID of such a medicine answers
-`403 plan_limit`: the client returns `Error::Forbidden` with `code()` `Some(ErrorCode::PlanLimit)`. An account with no
-active plan gets `403 plan_expired` on every call.
+An account with no active plan gets `403 plan_expired` on every call: the client returns `Error::Forbidden` with
+`code()` `Some(ErrorCode::PlanExpired)`. The API no longer sends `403 plan_limit`. `ErrorCode::PlanLimit` is
+deprecated and stays for one release so code that names it still compiles.
 
 ## Configuration
 
