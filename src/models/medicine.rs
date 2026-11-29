@@ -49,8 +49,6 @@ pub struct Medicine {
     pub generic_name: Option<String>,
     /// The manufacturer.
     pub manufacturer: Option<String>,
-    /// The page the record was read from.
-    pub source_url: Option<String>,
     /// When any field of this record last changed, such as `2026-11-09T15:27:34Z`. Sync uses it.
     pub last_updated: String,
     /// `true` when a DGDA registration (DAR number) links to the medicine.
