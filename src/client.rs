@@ -251,7 +251,7 @@ impl Client {
         self.url(&["v1", "images", file], &[]).into()
     }
 
-    /// The bytes of a JPEG picture. The request carries no key.
+    /// The bytes of a picture (JPEG, PNG or WebP). The request carries no key.
     pub async fn get_image(&self, file: &str) -> Result<Vec<u8>> {
         self.inner
             .transport
