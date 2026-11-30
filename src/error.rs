@@ -9,7 +9,7 @@ pub enum ErrorCode {
     BadRequest,
     /// No key, an unknown key or a revoked key. The answer never says which.
     Unauthorized,
-    /// The key's account has no active plan.
+    /// The account's plan has ended, or a production app's key has no plan.
     PlanExpired,
     /// The medicine is beyond the medicines your plan reads.
     PlanLimit,
