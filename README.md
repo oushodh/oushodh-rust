@@ -21,7 +21,7 @@ Install it from crates.io. Add it to `Cargo.toml`, with Tokio to run it and `fut
 
 ```toml
 [dependencies]
-oushodh = "0.2"
+oushodh = "0.3"
 futures-util = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
@@ -68,6 +68,10 @@ async fn main() -> oushodh::Result<()> {
 | `list_medicines(&params)` | `GET /v1/medicines`            | `Result<Page>`                            |
 | `medicines(params)`       | `GET /v1/medicines`, each page | a stream of `Result<Medicine>`            |
 | `search(q, limit)`        | `GET /v1/medicines/search`     | `Result<SearchResult>`                    |
+| `lookup_medicines(&refs)` | `POST /v1/medicines/lookup`    | `Result<LookupResult>`                    |
+| `list_manufacturers(&params)` | `GET /v1/manufacturers`    | `Result<ManufacturerPage>`                |
+| `manufacturers(params)`   | `GET /v1/manufacturers`, each page | a stream of `Result<Manufacturer>`    |
+| `get_manufacturer(id)`    | `GET /v1/manufacturers/{id}`   | `Result<Manufacturer>`                    |
 | `get_medicine(ref)`       | `GET /v1/medicines/{ref}`      | `Result<MedicineDetail>`                  |
 | `image_url(file)`         | none                           | the picture's address                     |
 | `get_image(file)`         | `GET /v1/images/{file}`        | `Result<Vec<u8>>`, the bytes              |
@@ -123,7 +127,91 @@ while let Some(medicine) = all.try_next().await? {
 # }
 ```
 
+### Filters
+
+`ListParams` also filters the list. Each filter is sent only when set, and they combine with each other, with `q` and
+with `updated_since`. `medicines()` keeps them on every page.
+
+- `generic`: the medicines with this generic name, written as `generic_name` gives it; any case.
+- `form`: the medicines in this dosage form, written as `dosage_form` gives it; any case.
+- `manufacturer`: the medicines of this manufacturer, by `manufacturer_id`. A division's medicines count under its
+  company.
+
+```rust,no_run
+use oushodh::ListParams;
+
+# async fn run(client: oushodh::Client) -> oushodh::Result<()> {
+let page = client
+    .list_medicines(&ListParams {
+        generic: Some("Paracetamol".into()),
+        form: Some("Tablet".into()),
+        manufacturer: Some(7),
+        ..Default::default()
+    })
+    .await?;
+# let _ = page;
+# Ok(())
+# }
+```
+
 Search has no cursor. To page through every match, use `medicines()` with `q`.
+
+## Look up many medicines
+
+`lookup_medicines()` takes 1 to 100 refs, each an ID in any profile, an old ID or a UUID, and answers one item per ref
+in the order sent. The answer leaves out the monograph: call `get_medicine()` for that. The API answers `400` for none
+or more than 100 refs.
+
+A ref that names no medicine is not an `Err`. Its item has `medicine` set to `None` and an `error` whose `code` is
+`LookupErrorCode::NotFound`, or `Ambiguous` when a display ID is in more than one profile (send the UUID).
+
+Each ref counts as one request against the minute and the month, so a batch fits in what is left or is refused whole.
+
+```rust,no_run
+# async fn run(client: oushodh::Client) -> oushodh::Result<()> {
+let result = client
+    .lookup_medicines(&["MED-012933", "MED-999999"])
+    .await?;
+
+for item in &result.items {
+    match (&item.medicine, &item.error) {
+        (Some(medicine), _) => println!("{} {}", item.r#ref, medicine.product_name),
+        (None, Some(error)) => println!("{} {:?}: {}", item.r#ref, error.code, error.message),
+        (None, None) => {}
+    }
+}
+# Ok(())
+# }
+```
+
+## Manufacturers
+
+`manufacturer_id` on a medicine is the ID of its company under the DGDA register name, also when `manufacturer` is a
+division or another spelling. `get_manufacturer()` reads one, and a missing ID is `Error::NotFound`.
+`list_manufacturers()` pages like `list_medicines()`: `limit` 1 to 500 (100 by default), `cursor`, and `updated_since`.
+Only manufacturers with at least one medicine are listed, in ID order. `manufacturers()` is the stream that follows
+`next` to the end.
+
+```rust,no_run
+use futures_util::TryStreamExt;
+use oushodh::ManufacturerParams;
+
+# async fn run(client: oushodh::Client) -> oushodh::Result<()> {
+let maker = client.get_manufacturer(7).await?;
+println!("{}: {} medicines", maker.name, maker.medicines);
+
+let mut all = client.manufacturers(ManufacturerParams { limit: Some(500), ..Default::default() });
+
+while let Some(maker) = all.try_next().await? {
+    println!("{} {}", maker.id, maker.name);
+}
+# Ok(())
+# }
+```
+
+`names` lists the divisions (`role` `division`) and other spellings (`role` `name`) linked to the company. `about` is a
+short profile, or `None`; while `about.reviewed` is `false`, no person has checked the text. Every other field is
+`None` when the DGDA list does not give it.
 
 ## Keeping a copy in sync
 
@@ -247,7 +335,7 @@ whole account. On a plan, a test app's keys run at 10 a minute and share 5,000 r
   wait is about twice the last, with a random part.
 - The client never retries a `400`, `401`, `403` or `404`: the same request gets the same answer.
 
-Every route is a `GET`, so a retry is always safe.
+Every call is a read, including `lookup_medicines()` (a `POST`), so a retry is always safe.
 
 ## Plans
 
@@ -257,8 +345,8 @@ requests a month, requests a minute per key, the number of API keys, and how man
 term: the API does not enforce it.
 
 A `403 plan_expired` means the account's plan has ended, or a production app's key has no plan: the free tier runs test
-apps only. The client returns `Error::Forbidden` with `code()` `Some(ErrorCode::PlanExpired)`. The API no longer sends
-`403 plan_limit`. `ErrorCode::PlanLimit` is deprecated and stays for one release so code that names it still compiles.
+apps only. The client returns `Error::Forbidden` with `code()` `Some(ErrorCode::PlanExpired)`. A code this version does
+not know reads as `ErrorCode::Unknown`.
 
 ## Configuration
 

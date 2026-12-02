@@ -3,6 +3,19 @@
 All notable changes to this crate are written here. The crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.0 (2 Dec, 2026)
+
+- Added `Medicine::manufacturer_id`, the ID to pass to `get_manufacturer`.
+- `ListParams` gained `generic`, `form` and `manufacturer`: they list the medicines with that generic name, in that
+  dosage form, or of that manufacturer. They are sent only when set, and `medicines()` keeps them on every page.
+- Added `lookup_medicines(refs)`, which looks up 1 to 100 medicines by ID in one `POST /v1/medicines/lookup`. Each ref
+  counts as one request. A ref that names no medicine comes back as an item with an `error`, not as an `Err`.
+- Added `list_manufacturers`, `manufacturers` (a stream to the last page) and `get_manufacturer`, with `Manufacturer`,
+  `ManufacturerName`, `ManufacturerAbout`, `ManufacturerPage`, `ManufacturerParams`, `LookupResult`, `LookupItem`,
+  `LookupError` and `LookupErrorCode`.
+- Removed `ErrorCode::PlanLimit`. The API no longer sends `plan_limit`; a code this version does not know still reads
+  as `ErrorCode::Unknown`.
+
 ## 0.2.0 (29 Nov, 2026)
 
 - Removed `Medicine::source_url`. The API no longer sends `source_url`, the page a record was read from.

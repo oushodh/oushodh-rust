@@ -3,6 +3,7 @@
 //! A value no source gives is `None`, never a blank, a zero or an estimate. Every object keeps the
 //! fields this version does not know in `extra`, because `/v1` may gain fields.
 
+mod manufacturer;
 mod medicine;
 mod meta;
 mod monograph;
@@ -12,6 +13,10 @@ pub(crate) mod time;
 
 use serde_json::{Map, Value};
 
+pub use manufacturer::{
+    LookupError, LookupErrorCode, LookupItem, LookupResult, Manufacturer, ManufacturerAbout,
+    ManufacturerName, ManufacturerPage,
+};
 pub use medicine::{Medicine, MedicineDetail, MedicineType};
 pub use meta::Meta;
 pub use monograph::Monograph;

@@ -9,7 +9,10 @@ use serde::de::DeserializeOwned;
 use crate::error::{Error, Result};
 use crate::http::Transport;
 use crate::models::time;
-use crate::models::{Medicine, MedicineDetail, Meta, Page, SearchResult};
+use crate::models::{
+    LookupResult, Manufacturer, ManufacturerPage, Medicine, MedicineDetail, Meta, Page,
+    SearchResult,
+};
 
 /// The address of the hosted API.
 pub const DEFAULT_BASE_URL: &str = "https://api.oushodh.dev";
@@ -45,6 +48,26 @@ pub struct ListParams {
     /// Only medicines whose brand, generic or manufacturer starts with these words, or whose ID
     /// matches.
     pub q: Option<String>,
+    /// Only medicines with this generic, written as `generic_name` gives it; any case. The result
+    /// is the medicines with this generic name.
+    pub generic: Option<String>,
+    /// Only medicines in this dosage form, written as `dosage_form` gives it; any case.
+    pub form: Option<String>,
+    /// Only medicines of this manufacturer: its `manufacturer_id`. A division's medicines count
+    /// under its company.
+    pub manufacturer: Option<u64>,
+}
+
+/// The parameters of List manufacturers. Every one is optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ManufacturerParams {
+    /// Manufacturers on one page, 1 to 500. The API's default is 100.
+    pub limit: Option<u32>,
+    /// The `next` value from the page before. Leave it out for the first page.
+    pub cursor: Option<String>,
+    /// Only manufacturers changed at or after this time, oldest change first. It is sent in UTC
+    /// to the whole second.
+    pub updated_since: Option<SystemTime>,
 }
 
 /// A client for the Oushodh API.
@@ -182,11 +205,15 @@ impl Client {
     pub async fn list_medicines(&self, params: &ListParams) -> Result<Page> {
         let limit = params.limit.map(|l| l.to_string());
         let since = params.updated_since.map(time::format);
+        let manufacturer = params.manufacturer.map(|m| m.to_string());
         let query = [
             ("limit", limit.as_deref()),
             ("cursor", params.cursor.as_deref()),
             ("updated_since", since.as_deref()),
             ("q", params.q.as_deref()),
+            ("generic", params.generic.as_deref()),
+            ("form", params.form.as_deref()),
+            ("manufacturer", manufacturer.as_deref()),
         ];
 
         self.get_json(self.url(&["v1", "medicines"], &query)).await
@@ -229,6 +256,77 @@ impl Client {
         .map_ok(|items| stream::iter(items.into_iter().map(Ok)))
         .try_flatten()
         .boxed()
+    }
+
+    /// Up to 100 medicines by ID in one call. A ref is an ID in any profile, an old ID or a UUID.
+    ///
+    /// The answer keeps the order of `refs` and leaves out the monograph. A ref that names no
+    /// medicine comes back with `medicine` set to `None` and an `error`, not as an `Err`. Each
+    /// ref counts as one request against the minute and the month, so a batch fits in what is
+    /// left or is refused whole. With none or more than 100 refs the API answers `400`.
+    pub async fn lookup_medicines<S: AsRef<str>>(&self, refs: &[S]) -> Result<LookupResult> {
+        let refs: Vec<&str> = refs.iter().map(AsRef::as_ref).collect();
+        let body = serde_json::to_vec(&serde_json::json!({ "refs": refs }))?;
+        let url = self.url(&["v1", "medicines", "lookup"], &[]);
+        let answer = self.inner.transport.post_json(url, body).await?;
+
+        Ok(serde_json::from_slice(&answer)?)
+    }
+
+    /// One page of manufacturers with at least one medicine, in ID order, or oldest change first
+    /// with `updated_since`.
+    pub async fn list_manufacturers(
+        &self,
+        params: &ManufacturerParams,
+    ) -> Result<ManufacturerPage> {
+        let limit = params.limit.map(|l| l.to_string());
+        let since = params.updated_since.map(time::format);
+        let query = [
+            ("limit", limit.as_deref()),
+            ("cursor", params.cursor.as_deref()),
+            ("updated_since", since.as_deref()),
+        ];
+
+        self.get_json(self.url(&["v1", "manufacturers"], &query))
+            .await
+    }
+
+    /// Every manufacturer that matches `params`, page after page to the end.
+    ///
+    /// Each page is one request. The stream ends after the first error.
+    pub fn manufacturers(
+        &self,
+        params: ManufacturerParams,
+    ) -> BoxStream<'static, Result<Manufacturer>> {
+        let client = self.clone();
+
+        stream::try_unfold(Some(params), move |state| {
+            let client = client.clone();
+
+            async move {
+                let Some(params) = state else {
+                    return Ok::<_, Error>(None);
+                };
+                let page = client.list_manufacturers(&params).await?;
+                let next = page.next.map(|cursor| ManufacturerParams {
+                    cursor: Some(cursor),
+                    ..params
+                });
+
+                Ok(Some((page.items, next)))
+            }
+        })
+        .map_ok(|items| stream::iter(items.into_iter().map(Ok)))
+        .try_flatten()
+        .boxed()
+    }
+
+    /// One manufacturer by its ID, such as a medicine's `manufacturer_id`.
+    pub async fn get_manufacturer(&self, id: u64) -> Result<Manufacturer> {
+        let id = id.to_string();
+
+        self.get_json(self.url(&["v1", "manufacturers", &id], &[]))
+            .await
     }
 
     /// The best matches for a person typing, best match first. `limit` is 1 to 50; the API's
