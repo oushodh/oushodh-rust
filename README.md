@@ -134,7 +134,7 @@ with `updated_since`. `medicines()` keeps them on every page.
 
 - `generic`: the medicines with this generic name, written as `generic_name` gives it; any case.
 - `form`: the medicines in this dosage form, written as `dosage_form` gives it; any case.
-- `manufacturer`: the medicines of this manufacturer, by `manufacturer_id`. A division's medicines count under its
+- `manufacturer`: the medicines of this manufacturer, by `manufacturer.id`. A division's medicines count under its
   company.
 
 ```rust,no_run
@@ -186,8 +186,9 @@ for item in &result.items {
 
 ## Manufacturers
 
-`manufacturer_id` on a medicine is the ID of its company under the DGDA register name, also when `manufacturer` is a
-division or another spelling. `get_manufacturer()` reads one, and a missing ID is `Error::NotFound`.
+`manufacturer` on a medicine is the full manufacturer object (`Option<Manufacturer>`, `None` when no manufacturer is
+linked), under its DGDA register name: read `medicine.manufacturer.as_ref().map(|m| m.name.as_str())`.
+`get_manufacturer()` reads one by ID, and a missing ID is `Error::NotFound`.
 `list_manufacturers()` pages like `list_medicines()`: `limit` 1 to 500 (100 by default), `cursor`, and `updated_since`.
 Only manufacturers with at least one medicine are listed, in ID order. `manufacturers()` is the stream that follows
 `next` to the end.

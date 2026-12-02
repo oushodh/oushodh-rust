@@ -10,8 +10,7 @@ pub struct Manufacturer {
     pub id: u64,
     /// The name as the DGDA register spells it.
     pub name: String,
-    /// Divisions and other spellings linked to this company. A medicine's `manufacturer` can be
-    /// one of them.
+    /// Divisions and other spellings linked to this company.
     pub names: Vec<ManufacturerName>,
     /// `true` when the DGDA company list names it.
     pub dgda_listed: bool,

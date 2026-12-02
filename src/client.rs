@@ -53,7 +53,7 @@ pub struct ListParams {
     pub generic: Option<String>,
     /// Only medicines in this dosage form, written as `dosage_form` gives it; any case.
     pub form: Option<String>,
-    /// Only medicines of this manufacturer: its `manufacturer_id`. A division's medicines count
+    /// Only medicines of this manufacturer: its `manufacturer.id`. A division's medicines count
     /// under its company.
     pub manufacturer: Option<u64>,
 }
@@ -321,7 +321,7 @@ impl Client {
         .boxed()
     }
 
-    /// One manufacturer by its ID, such as a medicine's `manufacturer_id`.
+    /// One manufacturer by its ID, such as a medicine's `manufacturer.id`.
     pub async fn get_manufacturer(&self, id: u64) -> Result<Manufacturer> {
         let id = id.to_string();
 

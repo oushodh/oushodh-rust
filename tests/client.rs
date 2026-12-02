@@ -47,8 +47,7 @@ fn medicine(n: u32) -> Value {
         "dosage_form": "Tablet",
         "strength": "500 mg",
         "generic_name": "Paracetamol",
-        "manufacturer": "Beximco Pharmaceuticals PLC.",
-        "manufacturer_id": 7,
+        "manufacturer": manufacturer(7),
         "last_updated": "2026-11-09T15:27:34Z",
         "dgda_listed": true,
         "medicine_type": "allopathic"
@@ -132,7 +131,12 @@ async fn list_medicines_sends_every_parameter() {
     assert_eq!(page.total, 7);
     assert_eq!(page.next.as_deref(), Some("def"));
     assert_eq!(page.items[0].id, "MED-000001");
-    assert_eq!(page.items[0].manufacturer_id, Some(7));
+    let maker = page.items[0].manufacturer.as_ref().unwrap();
+
+    assert_eq!(maker.id, 7);
+    assert_eq!(maker.name, "Beximco Pharmaceuticals PLC.");
+    assert_eq!(maker.names[0].name, "Beximco Pharma");
+    assert_eq!(maker.about.as_ref().unwrap().paragraphs, ["A maker."]);
     assert_eq!(page.items[0].medicine_type, Some(MedicineType::Allopathic));
     assert_eq!(
         page.items[0].prices.strip.as_ref().unwrap().units,
@@ -652,11 +656,11 @@ async fn list_medicines_sends_the_new_filters_only_when_set() {
 }
 
 #[tokio::test]
-async fn medicine_without_manufacturer_id_reads_as_none() {
+async fn medicine_with_null_manufacturer_reads_as_none() {
     let server = MockServer::start().await;
     let mut item = medicine(1);
 
-    item["manufacturer_id"] = Value::Null;
+    item["manufacturer"] = Value::Null;
 
     Mock::given(path("/v1/medicines"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -670,7 +674,7 @@ async fn medicine_without_manufacturer_id_reads_as_none() {
         .await
         .unwrap();
 
-    assert_eq!(page.items[0].manufacturer_id, None);
+    assert_eq!(page.items[0].manufacturer, None);
 }
 
 #[tokio::test]
