@@ -3,6 +3,13 @@
 All notable changes to this crate are written here. The crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 (2 Dec, 2026)
+
+- Breaking: `Medicine::manufacturer` is now `Option<Manufacturer>`, the same object `get_manufacturer` answers, or `None`
+  when a medicine has no manufacturer. Read its name with `manufacturer.as_ref().map(|m| m.name.as_str())`.
+- Breaking: removed `Medicine::manufacturer_id`. Read `manufacturer.id` instead. The `ListParams::manufacturer` filter
+  still takes the ID.
+
 ## 0.3.0 (2 Dec, 2026)
 
 - Added `Medicine::manufacturer_id`, the ID to pass to `get_manufacturer`.
