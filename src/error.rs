@@ -11,10 +11,6 @@ pub enum ErrorCode {
     Unauthorized,
     /// The account's plan has ended, or a production app's key has no plan.
     PlanExpired,
-    /// The medicine was beyond the medicines the plan read.
-    ///
-    /// Deprecated: the API no longer sends `plan_limit`: every plan reads the full catalogue.
-    PlanLimit,
     /// No medicine or picture has that name.
     NotFound,
     /// More requests in a minute than the key's plan allows.

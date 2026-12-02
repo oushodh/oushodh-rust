@@ -1,7 +1,7 @@
 //! The Rust SDK for the [Oushodh API](https://oushodh.dev/docs): medicine data for Bangladesh,
 //! checked against the DGDA register.
 //!
-//! Every call is an HTTPS `GET` that answers JSON. Make a key on the Keys page of the member portal
+//! Every call is an HTTPS request that answers JSON. Make a key on the Keys page of the member portal
 //! at <https://app.oushodh.dev>, and keep it on your server.
 //!
 //! ```no_run
@@ -50,9 +50,15 @@ mod error;
 mod http;
 pub mod models;
 
-pub use client::{API_KEY_ENV, Client, ClientBuilder, DEFAULT_BASE_URL, ListParams};
+pub use client::{
+    API_KEY_ENV, Client, ClientBuilder, DEFAULT_BASE_URL, ListParams, ManufacturerParams,
+};
 pub use error::{ApiError, Error, ErrorCode, Result};
-pub use models::{Medicine, MedicineDetail, MedicineType, Meta, Monograph, Page, SearchResult};
+pub use models::{
+    LookupError, LookupErrorCode, LookupItem, LookupResult, Manufacturer, ManufacturerAbout,
+    ManufacturerName, ManufacturerPage, Medicine, MedicineDetail, MedicineType, Meta, Monograph,
+    Page, SearchResult,
+};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

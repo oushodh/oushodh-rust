@@ -49,6 +49,10 @@ pub struct Medicine {
     pub generic_name: Option<String>,
     /// The manufacturer.
     pub manufacturer: Option<String>,
+    /// The manufacturer's ID for [`Client::get_manufacturer`](crate::Client::get_manufacturer): the
+    /// company under its DGDA register name, also when `manufacturer` is a division or another
+    /// spelling. `None` when no manufacturer is linked.
+    pub manufacturer_id: Option<u64>,
     /// When any field of this record last changed, such as `2026-11-09T15:27:34Z`. Sync uses it.
     pub last_updated: String,
     /// `true` when a DGDA registration (DAR number) links to the medicine.

@@ -2,9 +2,11 @@ use std::net::TcpListener;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::TryStreamExt;
-use oushodh::{Client, Error, ErrorCode, ListParams, MedicineType};
+use oushodh::{
+    Client, Error, ErrorCode, ListParams, LookupErrorCode, ManufacturerParams, MedicineType,
+};
 use serde_json::{Value, json};
-use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
+use wiremock::matchers::{body_json, header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const KEY: &str = "oush_test_123";
@@ -46,6 +48,7 @@ fn medicine(n: u32) -> Value {
         "strength": "500 mg",
         "generic_name": "Paracetamol",
         "manufacturer": "Beximco Pharmaceuticals PLC.",
+        "manufacturer_id": 7,
         "last_updated": "2026-11-09T15:27:34Z",
         "dgda_listed": true,
         "medicine_type": "allopathic"
@@ -103,6 +106,9 @@ async fn list_medicines_sends_every_parameter() {
         .and(query_param("cursor", "abc"))
         .and(query_param("updated_since", "2026-11-08T09:30:00Z"))
         .and(query_param("q", "napa 500"))
+        .and(query_param("generic", "Paracetamol"))
+        .and(query_param("form", "Tablet"))
+        .and(query_param("manufacturer", "7"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "items": [item],
             "next": "def",
@@ -117,12 +123,16 @@ async fn list_medicines_sends_every_parameter() {
         cursor: Some("abc".into()),
         updated_since: Some(UNIX_EPOCH + Duration::from_millis(1_794_130_200_750)),
         q: Some("napa 500".into()),
+        generic: Some("Paracetamol".into()),
+        form: Some("Tablet".into()),
+        manufacturer: Some(7),
     };
     let page = client(&server).list_medicines(&params).await.unwrap();
 
     assert_eq!(page.total, 7);
     assert_eq!(page.next.as_deref(), Some("def"));
     assert_eq!(page.items[0].id, "MED-000001");
+    assert_eq!(page.items[0].manufacturer_id, Some(7));
     assert_eq!(page.items[0].medicine_type, Some(MedicineType::Allopathic));
     assert_eq!(
         page.items[0].prices.strip.as_ref().unwrap().units,
@@ -337,7 +347,6 @@ async fn each_error_family_has_its_variant() {
         (400, "bad_request"),
         (401, "unauthorized"),
         (403, "plan_expired"),
-        (403, "plan_limit"),
         (404, "not_found"),
         (429, "rate_limited"),
         (429, "quota_exceeded"),
@@ -385,7 +394,7 @@ async fn error_codes_are_read_from_the_body() {
     let server = MockServer::start().await;
 
     Mock::given(path("/v1/medicines/MED-999999"))
-        .respond_with(ResponseTemplate::new(403).set_body_json(error_body("plan_limit")))
+        .respond_with(ResponseTemplate::new(403).set_body_json(error_body("plan_expired")))
         .mount(&server)
         .await;
     Mock::given(path("/v1/meta"))
@@ -402,7 +411,7 @@ async fn error_codes_are_read_from_the_body() {
 
     assert_eq!(
         client.get_medicine("MED-999999").await.unwrap_err().code(),
-        Some(ErrorCode::PlanLimit)
+        Some(ErrorCode::PlanExpired)
     );
     let error = client.meta().await.unwrap_err();
 
@@ -619,4 +628,218 @@ fn unknown_enum_values_are_kept_as_unknown() {
     let parsed: oushodh::Medicine = serde_json::from_value(item).unwrap();
 
     assert_eq!(parsed.medicine_type, Some(MedicineType::Unknown));
+}
+
+#[tokio::test]
+async fn list_medicines_sends_the_new_filters_only_when_set() {
+    let server = MockServer::start().await;
+
+    Mock::given(path("/v1/medicines"))
+        .and(query_param_is_missing("generic"))
+        .and(query_param_is_missing("form"))
+        .and(query_param_is_missing("manufacturer"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [], "next": null, "total": 0
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    client(&server)
+        .list_medicines(&ListParams::default())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn medicine_without_manufacturer_id_reads_as_none() {
+    let server = MockServer::start().await;
+    let mut item = medicine(1);
+
+    item["manufacturer_id"] = Value::Null;
+
+    Mock::given(path("/v1/medicines"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [item], "next": null, "total": 1
+        })))
+        .mount(&server)
+        .await;
+
+    let page = client(&server)
+        .list_medicines(&ListParams::default())
+        .await
+        .unwrap();
+
+    assert_eq!(page.items[0].manufacturer_id, None);
+}
+
+#[tokio::test]
+async fn lookup_medicines_posts_the_refs_and_reads_each_item() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/v1/medicines/lookup"))
+        .and(header("authorization", format!("Bearer {KEY}").as_str()))
+        .and(header("content-type", "application/json"))
+        .and(body_json(json!({ "refs": ["MED-000001", "MED-999999"] })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [
+                { "ref": "MED-000001", "medicine": medicine(1) },
+                {
+                    "ref": "MED-999999",
+                    "medicine": null,
+                    "error": { "code": "not_found", "message": "No medicine has this ID." }
+                }
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = client(&server)
+        .lookup_medicines(&["MED-000001", "MED-999999"])
+        .await
+        .unwrap();
+
+    assert_eq!(result.items.len(), 2);
+    assert_eq!(result.items[0].r#ref, "MED-000001");
+    assert_eq!(result.items[0].medicine.as_ref().unwrap().id, "MED-000001");
+    assert!(result.items[0].error.is_none());
+    assert_eq!(result.items[1].r#ref, "MED-999999");
+    assert!(result.items[1].medicine.is_none());
+    assert_eq!(
+        result.items[1].error.as_ref().unwrap().code,
+        LookupErrorCode::NotFound
+    );
+}
+
+#[tokio::test]
+async fn lookup_medicines_is_retried_like_a_read() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/v1/medicines/lookup"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(error_body("internal")))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/medicines/lookup"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "items": [] })))
+        .mount(&server)
+        .await;
+
+    let result = client(&server)
+        .lookup_medicines(&["MED-000001".to_string()])
+        .await
+        .unwrap();
+
+    assert!(result.items.is_empty());
+}
+
+fn manufacturer(id: u32) -> Value {
+    json!({
+        "id": id,
+        "name": "Beximco Pharmaceuticals PLC.",
+        "names": [{ "name": "Beximco Pharma", "role": "name" }],
+        "dgda_listed": true,
+        "address": "Dhaka",
+        "licence": null,
+        "licence_bio": null,
+        "licence_non_bio": "123",
+        "licence_valid_until": "2027-06-30",
+        "dgda_status": "Active",
+        "medicine_type": "allopathic",
+        "website": "https://www.example.com",
+        "about": { "paragraphs": ["A maker."], "reviewed": false },
+        "medicines": 42,
+        "updated_at": "2026-11-09T15:27:34Z"
+    })
+}
+
+#[tokio::test]
+async fn list_manufacturers_sends_its_parameters_and_reads_a_page() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/manufacturers"))
+        .and(query_param("limit", "2"))
+        .and(query_param("cursor", "abc"))
+        .and(query_param("updated_since", "2026-11-08T09:30:00Z"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [manufacturer(7)], "next": "def", "total": 9
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let params = ManufacturerParams {
+        limit: Some(2),
+        cursor: Some("abc".into()),
+        updated_since: Some(nov_8()),
+    };
+    let page = client(&server).list_manufacturers(&params).await.unwrap();
+    let m = &page.items[0];
+
+    assert_eq!((page.total, page.next.as_deref()), (9, Some("def")));
+    assert_eq!(m.id, 7);
+    assert_eq!(m.names[0].role, "name");
+    assert_eq!(m.licence, None);
+    assert_eq!(m.licence_non_bio.as_deref(), Some("123"));
+    assert_eq!(m.about.as_ref().unwrap().paragraphs, ["A maker."]);
+    assert!(!m.about.as_ref().unwrap().reviewed);
+    assert_eq!(m.medicines, 42);
+}
+
+#[tokio::test]
+async fn manufacturers_pages_to_the_end() {
+    let server = MockServer::start().await;
+
+    Mock::given(path("/v1/manufacturers"))
+        .and(query_param_is_missing("cursor"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [manufacturer(1)], "next": "c1", "total": 2
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/v1/manufacturers"))
+        .and(query_param("cursor", "c1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [manufacturer(2)], "next": null, "total": 2
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let all: Vec<_> = client(&server)
+        .manufacturers(Default::default())
+        .try_collect()
+        .await
+        .unwrap();
+
+    assert_eq!(all.iter().map(|m| m.id).collect::<Vec<_>>(), [1, 2]);
+}
+
+#[tokio::test]
+async fn get_manufacturer_reads_one_and_404_is_not_found() {
+    let server = MockServer::start().await;
+    let mut bare = manufacturer(7);
+
+    bare["about"] = Value::Null;
+    Mock::given(path("/v1/manufacturers/7"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(bare))
+        .mount(&server)
+        .await;
+    Mock::given(path("/v1/manufacturers/8"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(error_body("not_found")))
+        .mount(&server)
+        .await;
+
+    let found = client(&server).get_manufacturer(7).await.unwrap();
+    let error = client(&server).get_manufacturer(8).await.unwrap_err();
+
+    assert_eq!(found.id, 7);
+    assert!(found.about.is_none());
+    assert_eq!(error.code(), Some(ErrorCode::NotFound));
 }

@@ -5,7 +5,7 @@ mod retry;
 use std::time::Duration;
 
 use reqwest::Url;
-use reqwest::header::{AUTHORIZATION, HeaderValue, RETRY_AFTER, USER_AGENT};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER, USER_AGENT};
 
 use crate::error::{Error, Result};
 
@@ -22,10 +22,19 @@ pub(crate) struct Transport {
 impl Transport {
     /// Sends a `GET` to `url` until it succeeds or a retry is not allowed.
     pub(crate) async fn get(&self, url: Url, auth: bool) -> Result<Vec<u8>> {
+        self.send(url, auth, None).await
+    }
+
+    /// Sends a `POST` with a JSON body to `url`. It is a read, so it is retried like a `GET`.
+    pub(crate) async fn post_json(&self, url: Url, body: Vec<u8>) -> Result<Vec<u8>> {
+        self.send(url, true, Some(body)).await
+    }
+
+    async fn send(&self, url: Url, auth: bool, body: Option<Vec<u8>>) -> Result<Vec<u8>> {
         let mut attempt = 0;
 
         loop {
-            let result = self.send_once(url.clone(), auth).await;
+            let result = self.send_once(url.clone(), auth, body.as_deref()).await;
 
             match retry::wait(&result, attempt) {
                 Some(wait) if attempt < self.max_retries => {
@@ -37,12 +46,17 @@ impl Transport {
         }
     }
 
-    async fn send_once(&self, url: Url, auth: bool) -> Result<Vec<u8>> {
-        let mut request = self
-            .http
-            .get(url)
-            .header(USER_AGENT, UA)
-            .timeout(self.timeout);
+    async fn send_once(&self, url: Url, auth: bool, body: Option<&[u8]>) -> Result<Vec<u8>> {
+        let mut request = match body {
+            Some(body) => self
+                .http
+                .post(url)
+                .header(CONTENT_TYPE, "application/json")
+                .body(body.to_vec()),
+            None => self.http.get(url),
+        }
+        .header(USER_AGENT, UA)
+        .timeout(self.timeout);
 
         if auth {
             request = request.header(AUTHORIZATION, self.key.clone());
