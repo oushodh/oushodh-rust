@@ -3,6 +3,10 @@
 All notable changes to this crate are written here. The crate follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Add `search_by_barcode` for exact GTIN lookup with paging and manufacturer expansion.
+
 ## 0.4.0 (2 Dec, 2026)
 
 - Breaking: `Medicine::manufacturer` is now `Option<Manufacturer>`, the same object `get_manufacturer` answers, or `None`

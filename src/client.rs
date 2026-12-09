@@ -70,6 +70,17 @@ pub struct ManufacturerParams {
     pub updated_since: Option<SystemTime>,
 }
 
+/// Optional parameters for an exact barcode lookup.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BarcodeSearchParams {
+    /// Medicines on one page, 1 to 50. The API's default is 20.
+    pub limit: Option<u32>,
+    /// Skip this many exact matches. The API's default is 0.
+    pub offset: Option<u32>,
+    /// Include the manufacturer object. Currently `manufacturer` is the only supported value.
+    pub expand: Option<String>,
+}
+
 /// A client for the Oushodh API.
 ///
 /// It is cheap to clone: clones share one connection pool.
@@ -336,6 +347,25 @@ impl Client {
         let query = [("q", Some(q)), ("limit", limit.as_deref())];
 
         self.get_json(self.url(&["v1", "medicines", "search"], &query))
+            .await
+    }
+
+    /// Find exact GTIN matches. The API validates the check digit and returns reviewed package matches only.
+    pub async fn search_by_barcode(
+        &self,
+        code: &str,
+        params: BarcodeSearchParams,
+    ) -> Result<SearchResult> {
+        let limit = params.limit.map(|value| value.to_string());
+        let offset = params.offset.map(|value| value.to_string());
+        let query = [
+            ("code", Some(code)),
+            ("limit", limit.as_deref()),
+            ("offset", offset.as_deref()),
+            ("expand", params.expand.as_deref()),
+        ];
+
+        self.get_json(self.url(&["v1", "medicines", "barcode"], &query))
             .await
     }
 

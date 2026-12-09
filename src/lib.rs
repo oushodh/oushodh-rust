@@ -51,7 +51,8 @@ mod http;
 pub mod models;
 
 pub use client::{
-    API_KEY_ENV, Client, ClientBuilder, DEFAULT_BASE_URL, ListParams, ManufacturerParams,
+    API_KEY_ENV, BarcodeSearchParams, Client, ClientBuilder, DEFAULT_BASE_URL, ListParams,
+    ManufacturerParams,
 };
 pub use error::{ApiError, Error, ErrorCode, Result};
 pub use models::{

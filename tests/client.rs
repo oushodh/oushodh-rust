@@ -254,6 +254,39 @@ async fn search_sends_q_and_limit() {
 }
 
 #[tokio::test]
+async fn search_by_barcode_sends_code_and_options() {
+    let server = MockServer::start().await;
+
+    Mock::given(path("/v1/medicines/barcode"))
+        .and(query_param("code", "036000291452"))
+        .and(query_param("limit", "5"))
+        .and(query_param("offset", "10"))
+        .and(query_param("expand", "manufacturer"))
+        .and(header("authorization", format!("Bearer {KEY}").as_str()))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "items": [medicine(1)], "total": 1 })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = client(&server)
+        .search_by_barcode(
+            "036000291452",
+            oushodh::BarcodeSearchParams {
+                limit: Some(5),
+                offset: Some(10),
+                expand: Some("manufacturer".into()),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(result.total, 1);
+    assert_eq!(result.items[0].brand, "Napa");
+}
+
+#[tokio::test]
 async fn get_medicine_reads_the_monograph_and_encodes_the_id() {
     let server = MockServer::start().await;
     let mut detail = medicine(12933);
