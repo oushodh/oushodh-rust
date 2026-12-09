@@ -84,6 +84,23 @@ ID, and its `monograph`.
 Fields keep their API names, such as `product_name`. A value no source gives is `None`. `/v1` only gains fields, and
 fields this version does not know are kept in each object's `extra` map.
 
+## Search by barcode
+
+Use `search_by_barcode` for exact GTIN lookup. Pass the digits as a string to preserve leading zeroes. The API validates the check digit and returns reviewed package matches only. `limit` is 1 to 50 (default 20), `offset` defaults to 0, and `expand` may be `manufacturer`.
+
+```rust
+# async fn run(client: oushodh::Client) -> oushodh::Result<()> {
+let result = client.search_by_barcode("036000291452", oushodh::BarcodeSearchParams {
+    limit: Some(5),
+    offset: Some(10),
+    expand: Some("manufacturer".into()),
+}).await?;
+# Ok(())
+# }
+```
+
+The result uses the same `items` and `total` shape as medicine search. A match identifies a product/package; it does not verify a particular pack's authenticity, batch, or expiry.
+
 ## Paging
 
 `list_medicines()` returns one page: `items`, `next` and `total`. Pass `next` back as `cursor` for the next page.
