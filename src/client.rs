@@ -10,8 +10,8 @@ use crate::error::{Error, Result};
 use crate::http::Transport;
 use crate::models::time;
 use crate::models::{
-    LookupResult, Manufacturer, ManufacturerPage, Medicine, MedicineDetail, Meta, Page,
-    SearchResult,
+    LookupResult, Manufacturer, ManufacturerPage, Medicine, MedicineDetail, MedicineType, Meta,
+    Page, SearchResult,
 };
 
 /// The address of the hosted API.
@@ -56,6 +56,27 @@ pub struct ListParams {
     /// Only medicines of this manufacturer: its `manufacturer.id`. A division's medicines count
     /// under its company.
     pub manufacturer: Option<u64>,
+    /// Only medicines of this medicine system. [`MedicineType::Unknown`] is not sent.
+    pub medicine_type: Option<MedicineType>,
+    /// `Some(true)`: only medicines on the DGDA register. `Some(false)`: only those not on it.
+    pub dgda_listed: Option<bool>,
+}
+
+/// The parameters of Search medicines. Every one is optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchParams {
+    /// Most medicines to return, 1 to 10. The API's default is 10; a bigger number returns 10.
+    pub limit: Option<u32>,
+    /// Skip this many of the best matches, to show the next page. The API's default is 0.
+    pub offset: Option<u32>,
+    /// Only medicines in this dosage form, written as `dosage_form` gives it; any case.
+    pub form: Option<String>,
+    /// Only medicines of this manufacturer: its `manufacturer.id`.
+    pub manufacturer: Option<u64>,
+    /// Only medicines of this medicine system. [`MedicineType::Unknown`] is not sent.
+    pub medicine_type: Option<MedicineType>,
+    /// `Some(true)`: only medicines on the DGDA register. `Some(false)`: only those not on it.
+    pub dgda_listed: Option<bool>,
 }
 
 /// The parameters of List manufacturers. Every one is optional.
@@ -217,6 +238,7 @@ impl Client {
         let limit = params.limit.map(|l| l.to_string());
         let since = params.updated_since.map(time::format);
         let manufacturer = params.manufacturer.map(|m| m.to_string());
+        let dgda_listed = params.dgda_listed.map(|b| b.to_string());
         let query = [
             ("limit", limit.as_deref()),
             ("cursor", params.cursor.as_deref()),
@@ -225,6 +247,11 @@ impl Client {
             ("generic", params.generic.as_deref()),
             ("form", params.form.as_deref()),
             ("manufacturer", manufacturer.as_deref()),
+            (
+                "type",
+                params.medicine_type.and_then(MedicineType::as_query),
+            ),
+            ("dgda_listed", dgda_listed.as_deref()),
         ];
 
         self.get_json(self.url(&["v1", "medicines"], &query)).await
@@ -343,8 +370,34 @@ impl Client {
     /// The best matches for a person typing, best match first. `limit` is 1 to 10; the API's
     /// default is 10.
     pub async fn search(&self, q: &str, limit: Option<u32>) -> Result<SearchResult> {
-        let limit = limit.map(|l| l.to_string());
-        let query = [("q", Some(q)), ("limit", limit.as_deref())];
+        self.search_with(
+            q,
+            &SearchParams {
+                limit,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// [`search`](Self::search) with paging and filters. Page on by adding `limit` to `offset`.
+    pub async fn search_with(&self, q: &str, params: &SearchParams) -> Result<SearchResult> {
+        let limit = params.limit.map(|v| v.to_string());
+        let offset = params.offset.map(|v| v.to_string());
+        let manufacturer = params.manufacturer.map(|v| v.to_string());
+        let dgda_listed = params.dgda_listed.map(|v| v.to_string());
+        let query = [
+            ("q", Some(q)),
+            ("limit", limit.as_deref()),
+            ("offset", offset.as_deref()),
+            ("form", params.form.as_deref()),
+            ("manufacturer", manufacturer.as_deref()),
+            (
+                "type",
+                params.medicine_type.and_then(MedicineType::as_query),
+            ),
+            ("dgda_listed", dgda_listed.as_deref()),
+        ];
 
         self.get_json(self.url(&["v1", "medicines", "search"], &query))
             .await

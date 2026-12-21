@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{Extra, Manufacturer, Monograph, Prices, UnitPrice};
 
+fn null_as_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
+}
+
 /// One medicine: one brand in one strength and dosage form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -13,6 +17,10 @@ pub struct Medicine {
     pub uuid: String,
     /// The brand, such as `Napa`.
     pub brand: String,
+    /// The brand to show people, such as `Priga` for the brand `Priga 25 Capsule`. The API never
+    /// sends `null`: it is `brand` when nothing changed. Empty if an answer leaves it out.
+    #[serde(default, deserialize_with = "null_as_empty")]
+    pub display_brand: String,
     /// Reserved for a symptom category. `None` for every medicine today.
     pub category: Option<String>,
     /// Brand, strength and dosage form together, such as `Napa 500 mg Tablet`.
@@ -59,6 +67,20 @@ pub struct Medicine {
     /// Fields this version does not know.
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+impl MedicineType {
+    /// The value the API's `type` filter takes. `None` for [`MedicineType::Unknown`].
+    pub(crate) fn as_query(self) -> Option<&'static str> {
+        match self {
+            Self::Allopathic => Some("allopathic"),
+            Self::Homoeopathic => Some("homoeopathic"),
+            Self::Herbal => Some("herbal"),
+            Self::Ayurvedic => Some("ayurvedic"),
+            Self::Unani => Some("unani"),
+            Self::Unknown => None,
+        }
+    }
 }
 
 impl Medicine {

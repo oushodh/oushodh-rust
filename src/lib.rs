@@ -52,7 +52,7 @@ pub mod models;
 
 pub use client::{
     API_KEY_ENV, BarcodeSearchParams, Client, ClientBuilder, DEFAULT_BASE_URL, ListParams,
-    ManufacturerParams,
+    ManufacturerParams, SearchParams,
 };
 pub use error::{ApiError, Error, ErrorCode, Result};
 pub use models::{

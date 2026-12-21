@@ -68,6 +68,7 @@ async fn main() -> oushodh::Result<()> {
 | `list_medicines(&params)` | `GET /v1/medicines`            | `Result<Page>`                            |
 | `medicines(params)`       | `GET /v1/medicines`, each page | a stream of `Result<Medicine>`            |
 | `search(q, limit)`        | `GET /v1/medicines/search`     | `Result<SearchResult>`                    |
+| `search_with(q, &params)` | `GET /v1/medicines/search`     | `Result<SearchResult>`                    |
 | `lookup_medicines(&refs)` | `POST /v1/medicines/lookup`    | `Result<LookupResult>`                    |
 | `list_manufacturers(&params)` | `GET /v1/manufacturers`    | `Result<ManufacturerPage>`                |
 | `manufacturers(params)`   | `GET /v1/manufacturers`, each page | a stream of `Result<Manufacturer>`    |
@@ -153,6 +154,8 @@ with `updated_since`. `medicines()` keeps them on every page.
 - `form`: the medicines in this dosage form, written as `dosage_form` gives it; any case.
 - `manufacturer`: the medicines of this manufacturer, by `manufacturer.id`. A division's medicines count under its
   company.
+- `medicine_type`: the medicines of one system, as a `MedicineType`.
+- `dgda_listed`: `Some(true)` keeps medicines on the DGDA register, `Some(false)` those not on it.
 
 ```rust,no_run
 use oushodh::ListParams;
@@ -171,7 +174,31 @@ let page = client
 # }
 ```
 
-Search has no cursor. To page through every match, use `medicines()` with `q`.
+`search_with` takes `SearchParams`: `limit` (1 to 10, default 10), `offset` and the filters `form`, `manufacturer`,
+`medicine_type` and `dgda_listed`. Page on by adding `limit` to `offset`.
+
+```rust,no_run
+use oushodh::{MedicineType, SearchParams};
+
+# async fn run(client: oushodh::Client) -> oushodh::Result<()> {
+let result = client
+    .search_with(
+        "napa",
+        &SearchParams {
+            limit: Some(10),
+            offset: Some(10),
+            medicine_type: Some(MedicineType::Allopathic),
+            dgda_listed: Some(true),
+            ..Default::default()
+        },
+    )
+    .await?;
+# let _ = result;
+# Ok(())
+# }
+```
+
+`Medicine::display_brand` is the brand to show people. It is `brand` when nothing needed a change.
 
 ## Look up many medicines
 
