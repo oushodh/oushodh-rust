@@ -3,7 +3,7 @@
 All notable changes to this crate are written here. The crate follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.5.0 (21 Dec, 2026)
 
 - Added `search_with` and `SearchParams`: `offset` pages through the matches, and `form`, `manufacturer`, `medicine_type` and `dgda_listed` filter them. `search` is unchanged.
 - `ListParams` gains `medicine_type` and `dgda_listed`, sent only when set.
