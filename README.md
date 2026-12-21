@@ -29,7 +29,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ## Quickstart
 
 Sign up at [app.oushodh.dev/sign-up](https://app.oushodh.dev/sign-up) with your email or Google. A new account starts
-free: one key on a test app, 1,000 requests a month and 10 a minute. On the API keys page, add a test app, then make a
+free: one key on a test app, 300 requests a month and 10 a minute. On the API keys page, add a test app, then make a
 key for it. A key starts with `oush_` and is shown once. Keep it on your server: never put it in a web page or a
 mobile app. A production app needs a plan; plans start at $5 a month ([pricing](https://oushodh.dev/pricing)).
 
@@ -68,6 +68,7 @@ async fn main() -> oushodh::Result<()> {
 | `list_medicines(&params)` | `GET /v1/medicines`            | `Result<Page>`                            |
 | `medicines(params)`       | `GET /v1/medicines`, each page | a stream of `Result<Medicine>`            |
 | `search(q, limit)`        | `GET /v1/medicines/search`     | `Result<SearchResult>`                    |
+| `search_with(q, &params)` | `GET /v1/medicines/search`     | `Result<SearchResult>`                    |
 | `lookup_medicines(&refs)` | `POST /v1/medicines/lookup`    | `Result<LookupResult>`                    |
 | `list_manufacturers(&params)` | `GET /v1/manufacturers`    | `Result<ManufacturerPage>`                |
 | `manufacturers(params)`   | `GET /v1/manufacturers`, each page | a stream of `Result<Manufacturer>`    |
@@ -86,14 +87,14 @@ fields this version does not know are kept in each object's `extra` map.
 
 ## Search by barcode
 
-Use `search_by_barcode` for exact GTIN lookup. Pass the digits as a string to preserve leading zeroes. The API validates the check digit and returns reviewed package matches only. `limit` is 1 to 50 (default 20), `offset` defaults to 0, and `expand` may be `manufacturer`.
+Use `search_by_barcode` for exact GTIN lookup. Pass the digits as a string to preserve leading zeroes. The API validates the check digit and returns reviewed package matches only. `limit` is 1 to 10 (default 10), and `offset` defaults to 0. `expand=manufacturer` needs a paid plan: a free key gets `403 plan_required`.
 
 ```rust
 # async fn run(client: oushodh::Client) -> oushodh::Result<()> {
 let result = client.search_by_barcode("036000291452", oushodh::BarcodeSearchParams {
     limit: Some(5),
     offset: Some(10),
-    expand: Some("manufacturer".into()),
+    expand: None,
 }).await?;
 # Ok(())
 # }
@@ -104,13 +105,13 @@ The result uses the same `items` and `total` shape as medicine search. A match i
 ## Paging
 
 `list_medicines()` returns one page: `items`, `next` and `total`. Pass `next` back as `cursor` for the next page.
-`next` is `None` on the last page. `limit` is 1 to 500, and 100 when you leave it out.
+`next` is `None` on the last page. `limit` is 1 to 10, and 10 when you leave it out. A bigger number returns 10.
 
 ```rust,no_run
 use oushodh::ListParams;
 
 # async fn run(client: oushodh::Client) -> oushodh::Result<()> {
-let mut params = ListParams { limit: Some(500), ..Default::default() };
+let mut params = ListParams { limit: Some(10), ..Default::default() };
 
 loop {
     let page = client.list_medicines(&params).await?;
@@ -135,7 +136,7 @@ use futures_util::TryStreamExt;
 use oushodh::ListParams;
 
 # async fn run(client: oushodh::Client) -> oushodh::Result<()> {
-let mut all = client.medicines(ListParams { limit: Some(500), ..Default::default() });
+let mut all = client.medicines(ListParams { limit: Some(10), ..Default::default() });
 
 while let Some(medicine) = all.try_next().await? {
     println!("{} {}", medicine.id, medicine.product_name);
@@ -153,6 +154,8 @@ with `updated_since`. `medicines()` keeps them on every page.
 - `form`: the medicines in this dosage form, written as `dosage_form` gives it; any case.
 - `manufacturer`: the medicines of this manufacturer, by `manufacturer.id`. A division's medicines count under its
   company.
+- `medicine_type`: the medicines of one system, as a `MedicineType`.
+- `dgda_listed`: `Some(true)` keeps medicines on the DGDA register, `Some(false)` those not on it.
 
 ```rust,no_run
 use oushodh::ListParams;
@@ -171,13 +174,37 @@ let page = client
 # }
 ```
 
-Search has no cursor. To page through every match, use `medicines()` with `q`.
+`search_with` takes `SearchParams`: `limit` (1 to 10, default 10), `offset` and the filters `form`, `manufacturer`,
+`medicine_type` and `dgda_listed`. Page on by adding `limit` to `offset`.
+
+```rust,no_run
+use oushodh::{MedicineType, SearchParams};
+
+# async fn run(client: oushodh::Client) -> oushodh::Result<()> {
+let result = client
+    .search_with(
+        "napa",
+        &SearchParams {
+            limit: Some(10),
+            offset: Some(10),
+            medicine_type: Some(MedicineType::Allopathic),
+            dgda_listed: Some(true),
+            ..Default::default()
+        },
+    )
+    .await?;
+# let _ = result;
+# Ok(())
+# }
+```
+
+`Medicine::display_brand` is the brand to show people. It is `brand` when nothing needed a change.
 
 ## Look up many medicines
 
-`lookup_medicines()` takes 1 to 100 refs, each an ID in any profile, an old ID or a UUID, and answers one item per ref
+`lookup_medicines()` takes 1 to 10 refs, each an ID in any profile, an old ID or a UUID, and answers one item per ref
 in the order sent. The answer leaves out the monograph: call `get_medicine()` for that. The API answers `400` for none
-or more than 100 refs.
+or more than 10 refs.
 
 A ref that names no medicine is not an `Err`. Its item has `medicine` set to `None` and an `error` whose `code` is
 `LookupErrorCode::NotFound`, or `Ambiguous` when a display ID is in more than one profile (send the UUID).
@@ -206,7 +233,7 @@ for item in &result.items {
 `manufacturer` on a medicine is the full manufacturer object (`Option<Manufacturer>`, `None` when no manufacturer is
 linked), under its DGDA register name: read `medicine.manufacturer.as_ref().map(|m| m.name.as_str())`.
 `get_manufacturer()` reads one by ID, and a missing ID is `Error::NotFound`.
-`list_manufacturers()` pages like `list_medicines()`: `limit` 1 to 500 (100 by default), `cursor`, and `updated_since`.
+`list_manufacturers()` pages like `list_medicines()`: `limit` 1 to 10 (10 by default), `cursor`, and `updated_since`.
 Only manufacturers with at least one medicine are listed, in ID order. `manufacturers()` is the stream that follows
 `next` to the end.
 
@@ -218,7 +245,7 @@ use oushodh::ManufacturerParams;
 let maker = client.get_manufacturer(7).await?;
 println!("{}: {} medicines", maker.name, maker.medicines);
 
-let mut all = client.manufacturers(ManufacturerParams { limit: Some(500), ..Default::default() });
+let mut all = client.manufacturers(ManufacturerParams { limit: Some(10), ..Default::default() });
 
 while let Some(maker) = all.try_next().await? {
     println!("{} {}", maker.id, maker.name);
@@ -248,7 +275,7 @@ use oushodh::ListParams;
 # async fn run(client: oushodh::Client, saved: Option<SystemTime>) -> oushodh::Result<()> {
 let mut newest = saved; // None on the first sync
 let mut changed = client.medicines(ListParams {
-    limit: Some(500),
+    limit: Some(10),
     updated_since: saved,
     ..Default::default()
 });
@@ -305,15 +332,15 @@ assert_eq!(client.image_url(file), format!("https://api.oushodh.dev/v1/images/{f
 Every call returns `oushodh::Result<T>`. An error answer from the API carries its HTTP status, a `code` and a
 `message`. Match on the variant or on `code()`, never on the message: the message is for people and may change.
 
-| Variant               | Status | `code()`                           |
-| --------------------- | ------ | ---------------------------------- |
-| `Error::BadRequest`   | 400    | `BadRequest`                       |
-| `Error::Unauthorized` | 401    | `Unauthorized`                     |
-| `Error::Forbidden`    | 403    | `PlanExpired`                      |
-| `Error::NotFound`     | 404    | `NotFound`                         |
-| `Error::RateLimited`  | 429    | `RateLimited` or `QuotaExceeded`   |
-| `Error::Server`       | 5xx    | `Internal`                         |
-| `Error::Api`          | other  | any                                |
+| Variant               | Status | `code()`                                                              |
+| --------------------- | ------ | --------------------------------------------------------------------- |
+| `Error::BadRequest`   | 400    | `BadRequest` or `InvalidCursor`                                       |
+| `Error::Unauthorized` | 401    | `Unauthorized`                                                        |
+| `Error::Forbidden`    | 403    | `PlanRequired` or `PlanExpired`                                       |
+| `Error::NotFound`     | 404    | `NotFound`                                                            |
+| `Error::RateLimited`  | 429    | `RateLimited`, `QuotaExceeded`, `DailyPageLimit`, `SweepPaused` or `DailyLimit` |
+| `Error::Server`       | 5xx    | `Internal` or `Busy`                                                  |
+| `Error::Api`          | other  | any, such as `BodyTooLarge` on `413`                                  |
 | `Error::Timeout`      | none   | none: the request took too long    |
 | `Error::Network`      | none   | none: the request could not be sent |
 | `Error::Decode`       | none   | none: the answer was not the JSON expected |
@@ -341,14 +368,16 @@ match client.get_medicine("MED-999999").await {
 Your plan sets how many requests each key may make in a minute (60 a minute on Developer). It also sets how many
 requests your account may make in a month. See [Rate limits](https://oushodh.dev/docs/rate-limits).
 
-An account with no plan is on the free tier: test apps only, one key, 10 requests a minute and 1,000 a month for the
-whole account. On a plan, a test app's keys run at 10 a minute and share 5,000 requests a month.
+An account with no plan is on the free tier: test apps only, one key, 10 requests a minute and 300 a month for the
+whole account. On a plan, a test app's keys run at 10 a minute and share the plan's monthly requests.
 
 - Over the minute's limit, the API answers `429 rate_limited`. The `Retry-After` header says how many seconds to wait.
   The client waits that long and tries again, up to `max_retries` times. After that it returns
   `Error::RateLimited`, with the seconds in `retry_after()`.
 - When the month's requests are used up, the API answers `429 quota_exceeded` until the next month. The client never
   retries it. It returns `Error::RateLimited` at once, and `retry_after()` counts the seconds to the next month.
+- `429 daily_page_limit`, `429 sweep_paused` and `429 daily_limit` are not retried either. `retry_after()` counts the
+  seconds to midnight in Asia/Dhaka, up to 86,400. Stop, and read again the next day.
 - After a `5xx`, a network error or a timeout, the client backs off and tries again, up to `max_retries` times. Each
   wait is about twice the last, with a random part.
 - The client never retries a `400`, `401`, `403` or `404`: the same request gets the same answer.
@@ -358,9 +387,9 @@ Every call is a read, including `lookup_medicines()` (a `POST`), so a retry is a
 ## Plans
 
 Every plan reads every medicine: lists, search, lookups by ID, images and `updated_since` sync. Plans differ in
-requests a month, requests a minute per key, the number of API keys, and how many production apps the licence allows
-(Developer 1, Team up to 5, Agency unlimited, Custom as agreed in writing). The production-app limit is a licence
-term: the API does not enforce it.
+requests a month, requests a minute per key, the number of API keys, and how many production apps the plan allows
+(Developer 1, Team up to 5, Custom as agreed in writing). A production app over the limit gets `403 app_limit`
+from the portal. Manufacturer endpoints and `expand` need a paid plan: a free key gets `403 plan_required`.
 
 A `403 plan_expired` means the account's plan has ended, or a production app's key has no plan: the free tier runs test
 apps only. The client returns `Error::Forbidden` with `code()` `Some(ErrorCode::PlanExpired)`. A code this version does

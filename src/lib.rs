@@ -21,7 +21,7 @@
 //! let hits = client.search("napa", Some(5)).await?;
 //! println!("{} matches", hits.total);
 //!
-//! let mut all = client.medicines(ListParams { limit: Some(500), ..Default::default() });
+//! let mut all = client.medicines(ListParams { limit: Some(10), ..Default::default() });
 //!
 //! while let Some(medicine) = all.try_next().await? {
 //!     println!("{} {}", medicine.uuid, medicine.product_name);
@@ -39,7 +39,7 @@
 //!
 //! A `429 rate_limited` waits the seconds in `Retry-After`, then tries again. A `5xx`, a timeout or
 //! a network error tries again after an exponential backoff with jitter. Other errors are never
-//! tried again. A `429 quota_exceeded` returns at once, with [`Error::retry_after`] set. The default is 2 retries; see
+//! tried again. A `429 quota_exceeded`, `daily_page_limit`, `sweep_paused` or `daily_limit` returns at once, with [`Error::retry_after`] set. The default is 2 retries; see
 //! [`ClientBuilder::max_retries`].
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -52,7 +52,7 @@ pub mod models;
 
 pub use client::{
     API_KEY_ENV, BarcodeSearchParams, Client, ClientBuilder, DEFAULT_BASE_URL, ListParams,
-    ManufacturerParams,
+    ManufacturerParams, SearchParams,
 };
 pub use error::{ApiError, Error, ErrorCode, Result};
 pub use models::{

@@ -7,18 +7,32 @@ use serde::Deserialize;
 pub enum ErrorCode {
     /// A bad parameter, such as `limit=0`, a time in another form, or a missing `q`.
     BadRequest,
+    /// The `cursor` is not one the API issued. Ask for the first page again.
+    InvalidCursor,
     /// No key, an unknown key or a revoked key. The answer never says which.
     Unauthorized,
+    /// The endpoint or `expand` needs a paid plan. A free key never gets it.
+    PlanRequired,
     /// The account's plan has ended, or a production app's key has no plan.
     PlanExpired,
     /// No medicine or picture has that name.
     NotFound,
+    /// The request body is over 64 KiB. Send smaller batches.
+    BodyTooLarge,
     /// More requests in a minute than the key's plan allows.
     RateLimited,
     /// The plan's requests for this month are used up.
     QuotaExceeded,
+    /// A free or test key read more list pages than it may in one Bangladesh day.
+    DailyPageLimit,
+    /// A free or test key walked a whole list page by page. Paused until midnight in Bangladesh.
+    SweepPaused,
+    /// The key's daily reads are used up. Stop until midnight in Bangladesh.
+    DailyLimit,
     /// A fault on the server.
     Internal,
+    /// The API is busy. `Retry-After` is 5 seconds.
+    Busy,
     /// A code this version does not know.
     #[serde(other)]
     Unknown,
@@ -64,13 +78,13 @@ pub enum Error {
     /// `401 unauthorized`.
     #[error("unauthorized: {0}")]
     Unauthorized(ApiError),
-    /// `403 plan_expired`.
+    /// `403 plan_required` or `403 plan_expired`.
     #[error("forbidden: {0}")]
     Forbidden(ApiError),
     /// `404 not_found`.
     #[error("not found: {0}")]
     NotFound(ApiError),
-    /// `429 rate_limited` or `429 quota_exceeded`.
+    /// Any `429`: `rate_limited`, `quota_exceeded`, `daily_page_limit`, `sweep_paused` or `daily_limit`.
     #[error("too many requests: {error}")]
     RateLimited {
         /// The error answer.
@@ -120,7 +134,8 @@ impl Error {
         self.api_error().and_then(|e| e.code)
     }
 
-    /// Seconds to wait before trying again, from the `Retry-After` header of a `429`.
+    /// Seconds from the `Retry-After` header of a `429`. Only `rate_limited` is worth waiting for: the
+    /// other codes run to midnight in Asia/Dhaka or to the month end.
     pub fn retry_after(&self) -> Option<u64> {
         match self {
             Error::RateLimited { retry_after, .. } => *retry_after,

@@ -5,7 +5,12 @@ All notable changes to this crate are written here. The crate follows
 
 ## Unreleased
 
+- Added `search_with` and `SearchParams`: `offset` pages through the matches, and `form`, `manufacturer`, `medicine_type` and `dgda_listed` filter them. `search` is unchanged.
+- `ListParams` gains `medicine_type` and `dgda_listed`, sent only when set.
+- Added `Medicine::display_brand`: the brand to show people. The API never sends null.
 - Add `search_by_barcode` for exact GTIN lookup with paging and manufacturer expansion.
+- `ErrorCode` gained `InvalidCursor`, `PlanRequired`, `BodyTooLarge`, `DailyPageLimit`, `SweepPaused`, `DailyLimit` and `Busy`.
+- Docs: the free plan is 300 requests a month, pages and lookups hold at most 10 items, and `daily_page_limit`, `sweep_paused` and `daily_limit` are never retried.
 
 ## 0.4.0 (2 Dec, 2026)
 

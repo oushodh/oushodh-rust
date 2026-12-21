@@ -4,6 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use futures_util::TryStreamExt;
 use oushodh::{
     Client, Error, ErrorCode, ListParams, LookupErrorCode, ManufacturerParams, MedicineType,
+    SearchParams,
 };
 use serde_json::{Value, json};
 use wiremock::matchers::{body_json, header, method, path, query_param, query_param_is_missing};
@@ -25,6 +26,7 @@ fn medicine(n: u32) -> Value {
         "id": format!("MED-{n:06}"),
         "uuid": format!("01a1ba6f-f4d6-7143-ac84-{n:012}"),
         "brand": "Napa",
+        "display_brand": "Napa",
         "category": null,
         "product_name": "Napa 500 mg Tablet",
         "product_image": null,
@@ -125,6 +127,7 @@ async fn list_medicines_sends_every_parameter() {
         generic: Some("Paracetamol".into()),
         form: Some("Tablet".into()),
         manufacturer: Some(7),
+        ..Default::default()
     };
     let page = client(&server).list_medicines(&params).await.unwrap();
 
@@ -251,6 +254,110 @@ async fn search_sends_q_and_limit() {
 
     assert_eq!(result.total, 42);
     assert_eq!(result.items.len(), 1);
+}
+
+#[tokio::test]
+async fn search_with_sends_offset_and_filters() {
+    let server = MockServer::start().await;
+
+    Mock::given(path("/v1/medicines/search"))
+        .and(query_param("q", "napa"))
+        .and(query_param("limit", "10"))
+        .and(query_param("offset", "20"))
+        .and(query_param("form", "Tablet"))
+        .and(query_param("manufacturer", "42"))
+        .and(query_param("type", "allopathic"))
+        .and(query_param("dgda_listed", "false"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "items": [], "total": 0 })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    client(&server)
+        .search_with(
+            "napa",
+            &SearchParams {
+                limit: Some(10),
+                offset: Some(20),
+                form: Some("Tablet".into()),
+                manufacturer: Some(42),
+                medicine_type: Some(MedicineType::Allopathic),
+                dgda_listed: Some(false),
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn search_without_the_new_arguments_sends_only_q() {
+    let server = MockServer::start().await;
+
+    Mock::given(path("/v1/medicines/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "items": [], "total": 0 })))
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    client(&server).search("napa", None).await.unwrap();
+    client(&server)
+        .search_with("napa", &SearchParams::default())
+        .await
+        .unwrap();
+
+    for request in server.received_requests().await.unwrap() {
+        assert_eq!(request.url.query(), Some("q=napa"));
+    }
+}
+
+#[tokio::test]
+async fn list_medicines_sends_type_and_dgda_listed() {
+    let server = MockServer::start().await;
+
+    Mock::given(path("/v1/medicines"))
+        .and(query_param("type", "herbal"))
+        .and(query_param("dgda_listed", "true"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "items": [], "next": null, "total": 0 })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let params = ListParams {
+        medicine_type: Some(MedicineType::Herbal),
+        dgda_listed: Some(true),
+        ..Default::default()
+    };
+
+    client(&server).list_medicines(&params).await.unwrap();
+}
+
+#[tokio::test]
+async fn display_brand_is_read_when_present_null_or_absent() {
+    let server = MockServer::start().await;
+    let mut priga = medicine(1);
+    let mut nulled = medicine(2);
+    let mut absent = medicine(3);
+
+    priga["display_brand"] = json!("Priga");
+    nulled["display_brand"] = Value::Null;
+    absent.as_object_mut().unwrap().remove("display_brand");
+
+    Mock::given(path("/v1/medicines/search"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "items": [priga, nulled, absent], "total": 3 })),
+        )
+        .mount(&server)
+        .await;
+
+    let items = client(&server).search("priga", None).await.unwrap().items;
+    let shown: Vec<_> = items.iter().map(|m| m.display_brand.as_str()).collect();
+
+    assert_eq!(shown, ["Priga", "", ""]);
+    assert!(items.iter().all(|m| !m.extra.contains_key("display_brand")));
 }
 
 #[tokio::test]
@@ -532,6 +639,53 @@ async fn quota_exceeded_is_never_retried() {
 
     assert_eq!(error.retry_after(), Some(1_500_000));
     assert_eq!(error.code(), Some(ErrorCode::QuotaExceeded));
+}
+
+#[tokio::test]
+async fn daily_429_codes_are_never_retried() {
+    for (code, expected) in [
+        ("daily_page_limit", ErrorCode::DailyPageLimit),
+        ("sweep_paused", ErrorCode::SweepPaused),
+        ("daily_limit", ErrorCode::DailyLimit),
+    ] {
+        let server = MockServer::start().await;
+
+        Mock::given(path("/v1/meta"))
+            .respond_with(
+                ResponseTemplate::new(429)
+                    .insert_header("Retry-After", "40000")
+                    .set_body_json(error_body(code)),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let error = client(&server).meta().await.unwrap_err();
+
+        assert_eq!(error.retry_after(), Some(40_000));
+        assert_eq!(error.code(), Some(expected));
+    }
+}
+
+#[tokio::test]
+async fn the_new_codes_parse_on_their_statuses() {
+    for (status, code, expected) in [
+        (400, "invalid_cursor", ErrorCode::InvalidCursor),
+        (403, "plan_required", ErrorCode::PlanRequired),
+        (413, "body_too_large", ErrorCode::BodyTooLarge),
+    ] {
+        let server = MockServer::start().await;
+
+        Mock::given(path("/v1/meta"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(error_body(code)))
+            .mount(&server)
+            .await;
+
+        let error = client(&server).meta().await.unwrap_err();
+
+        assert_eq!(error.status(), Some(status));
+        assert_eq!(error.code(), Some(expected));
+    }
 }
 
 #[tokio::test]

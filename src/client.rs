@@ -10,8 +10,8 @@ use crate::error::{Error, Result};
 use crate::http::Transport;
 use crate::models::time;
 use crate::models::{
-    LookupResult, Manufacturer, ManufacturerPage, Medicine, MedicineDetail, Meta, Page,
-    SearchResult,
+    LookupResult, Manufacturer, ManufacturerPage, Medicine, MedicineDetail, MedicineType, Meta,
+    Page, SearchResult,
 };
 
 /// The address of the hosted API.
@@ -29,7 +29,7 @@ const DEFAULT_MAX_RETRIES: u32 = 2;
 /// use std::time::{Duration, SystemTime};
 ///
 /// let params = oushodh::ListParams {
-///     limit: Some(500),
+///     limit: Some(10),
 ///     updated_since: Some(SystemTime::now() - Duration::from_secs(3600)),
 ///     ..Default::default()
 /// };
@@ -37,7 +37,7 @@ const DEFAULT_MAX_RETRIES: u32 = 2;
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListParams {
-    /// Medicines on one page, 1 to 500. The API's default is 100.
+    /// Medicines on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
     pub limit: Option<u32>,
     /// The `next` value from the page before. Leave it out for the first page.
     pub cursor: Option<String>,
@@ -56,12 +56,33 @@ pub struct ListParams {
     /// Only medicines of this manufacturer: its `manufacturer.id`. A division's medicines count
     /// under its company.
     pub manufacturer: Option<u64>,
+    /// Only medicines of this medicine system. [`MedicineType::Unknown`] is not sent.
+    pub medicine_type: Option<MedicineType>,
+    /// `Some(true)`: only medicines on the DGDA register. `Some(false)`: only those not on it.
+    pub dgda_listed: Option<bool>,
+}
+
+/// The parameters of Search medicines. Every one is optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchParams {
+    /// Most medicines to return, 1 to 10. The API's default is 10; a bigger number returns 10.
+    pub limit: Option<u32>,
+    /// Skip this many of the best matches, to show the next page. The API's default is 0.
+    pub offset: Option<u32>,
+    /// Only medicines in this dosage form, written as `dosage_form` gives it; any case.
+    pub form: Option<String>,
+    /// Only medicines of this manufacturer: its `manufacturer.id`.
+    pub manufacturer: Option<u64>,
+    /// Only medicines of this medicine system. [`MedicineType::Unknown`] is not sent.
+    pub medicine_type: Option<MedicineType>,
+    /// `Some(true)`: only medicines on the DGDA register. `Some(false)`: only those not on it.
+    pub dgda_listed: Option<bool>,
 }
 
 /// The parameters of List manufacturers. Every one is optional.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ManufacturerParams {
-    /// Manufacturers on one page, 1 to 500. The API's default is 100.
+    /// Manufacturers on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
     pub limit: Option<u32>,
     /// The `next` value from the page before. Leave it out for the first page.
     pub cursor: Option<String>,
@@ -73,11 +94,11 @@ pub struct ManufacturerParams {
 /// Optional parameters for an exact barcode lookup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BarcodeSearchParams {
-    /// Medicines on one page, 1 to 50. The API's default is 20.
+    /// Medicines on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
     pub limit: Option<u32>,
     /// Skip this many exact matches. The API's default is 0.
     pub offset: Option<u32>,
-    /// Include the manufacturer object. Currently `manufacturer` is the only supported value.
+    /// Include the manufacturer object. `manufacturer` is the only value, and it needs a paid plan.
     pub expand: Option<String>,
 }
 
@@ -217,6 +238,7 @@ impl Client {
         let limit = params.limit.map(|l| l.to_string());
         let since = params.updated_since.map(time::format);
         let manufacturer = params.manufacturer.map(|m| m.to_string());
+        let dgda_listed = params.dgda_listed.map(|b| b.to_string());
         let query = [
             ("limit", limit.as_deref()),
             ("cursor", params.cursor.as_deref()),
@@ -225,6 +247,11 @@ impl Client {
             ("generic", params.generic.as_deref()),
             ("form", params.form.as_deref()),
             ("manufacturer", manufacturer.as_deref()),
+            (
+                "type",
+                params.medicine_type.and_then(MedicineType::as_query),
+            ),
+            ("dgda_listed", dgda_listed.as_deref()),
         ];
 
         self.get_json(self.url(&["v1", "medicines"], &query)).await
@@ -269,12 +296,12 @@ impl Client {
         .boxed()
     }
 
-    /// Up to 100 medicines by ID in one call. A ref is an ID in any profile, an old ID or a UUID.
+    /// Up to 10 medicines by ID in one call. A ref is an ID in any profile, an old ID or a UUID.
     ///
     /// The answer keeps the order of `refs` and leaves out the monograph. A ref that names no
     /// medicine comes back with `medicine` set to `None` and an `error`, not as an `Err`. Each
     /// ref counts as one request against the minute and the month, so a batch fits in what is
-    /// left or is refused whole. With none or more than 100 refs the API answers `400`.
+    /// left or is refused whole. With none or more than 10 refs the API answers `400`.
     pub async fn lookup_medicines<S: AsRef<str>>(&self, refs: &[S]) -> Result<LookupResult> {
         let refs: Vec<&str> = refs.iter().map(AsRef::as_ref).collect();
         let body = serde_json::to_vec(&serde_json::json!({ "refs": refs }))?;
@@ -340,11 +367,37 @@ impl Client {
             .await
     }
 
-    /// The best matches for a person typing, best match first. `limit` is 1 to 50; the API's
-    /// default is 20.
+    /// The best matches for a person typing, best match first. `limit` is 1 to 10; the API's
+    /// default is 10.
     pub async fn search(&self, q: &str, limit: Option<u32>) -> Result<SearchResult> {
-        let limit = limit.map(|l| l.to_string());
-        let query = [("q", Some(q)), ("limit", limit.as_deref())];
+        self.search_with(
+            q,
+            &SearchParams {
+                limit,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// [`search`](Self::search) with paging and filters. Page on by adding `limit` to `offset`.
+    pub async fn search_with(&self, q: &str, params: &SearchParams) -> Result<SearchResult> {
+        let limit = params.limit.map(|v| v.to_string());
+        let offset = params.offset.map(|v| v.to_string());
+        let manufacturer = params.manufacturer.map(|v| v.to_string());
+        let dgda_listed = params.dgda_listed.map(|v| v.to_string());
+        let query = [
+            ("q", Some(q)),
+            ("limit", limit.as_deref()),
+            ("offset", offset.as_deref()),
+            ("form", params.form.as_deref()),
+            ("manufacturer", manufacturer.as_deref()),
+            (
+                "type",
+                params.medicine_type.and_then(MedicineType::as_query),
+            ),
+            ("dgda_listed", dgda_listed.as_deref()),
+        ];
 
         self.get_json(self.url(&["v1", "medicines", "search"], &query))
             .await
