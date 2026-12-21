@@ -6,7 +6,8 @@ use std::time::Duration;
 use crate::error::{Error, ErrorCode, Result};
 
 /// The wait before the next try, or `None` when the result must not be tried again. Only
-/// `rate_limited` is retried: `quota_exceeded` lasts until next month.
+/// `rate_limited` is retried: `quota_exceeded` lasts until next month and the daily codes until
+/// midnight in Asia/Dhaka.
 pub(super) fn wait(result: &Result<Vec<u8>>, attempt: u32) -> Option<Duration> {
     match result {
         Err(Error::RateLimited { error, retry_after })
@@ -50,14 +51,23 @@ mod tests {
     }
 
     #[test]
-    fn quota_exceeded_and_404_are_not_retried() {
-        let quota = Err(Error::RateLimited {
-            error: answer(429, Some(ErrorCode::QuotaExceeded)),
-            retry_after: Some(3600),
-        });
+    fn long_429_codes_and_404_are_not_retried() {
+        for code in [
+            ErrorCode::QuotaExceeded,
+            ErrorCode::DailyPageLimit,
+            ErrorCode::SweepPaused,
+            ErrorCode::DailyLimit,
+        ] {
+            let result = Err(Error::RateLimited {
+                error: answer(429, Some(code)),
+                retry_after: Some(3600),
+            });
+
+            assert_eq!(wait(&result, 0), None);
+        }
+
         let missing = Err(Error::NotFound(answer(404, Some(ErrorCode::NotFound))));
 
-        assert_eq!(wait(&quota, 0), None);
         assert_eq!(wait(&missing, 0), None);
         assert_eq!(wait(&Ok(Vec::new()), 0), None);
     }

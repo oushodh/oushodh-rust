@@ -535,6 +535,53 @@ async fn quota_exceeded_is_never_retried() {
 }
 
 #[tokio::test]
+async fn daily_429_codes_are_never_retried() {
+    for (code, expected) in [
+        ("daily_page_limit", ErrorCode::DailyPageLimit),
+        ("sweep_paused", ErrorCode::SweepPaused),
+        ("daily_limit", ErrorCode::DailyLimit),
+    ] {
+        let server = MockServer::start().await;
+
+        Mock::given(path("/v1/meta"))
+            .respond_with(
+                ResponseTemplate::new(429)
+                    .insert_header("Retry-After", "40000")
+                    .set_body_json(error_body(code)),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let error = client(&server).meta().await.unwrap_err();
+
+        assert_eq!(error.retry_after(), Some(40_000));
+        assert_eq!(error.code(), Some(expected));
+    }
+}
+
+#[tokio::test]
+async fn the_new_codes_parse_on_their_statuses() {
+    for (status, code, expected) in [
+        (400, "invalid_cursor", ErrorCode::InvalidCursor),
+        (403, "plan_required", ErrorCode::PlanRequired),
+        (413, "body_too_large", ErrorCode::BodyTooLarge),
+    ] {
+        let server = MockServer::start().await;
+
+        Mock::given(path("/v1/meta"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(error_body(code)))
+            .mount(&server)
+            .await;
+
+        let error = client(&server).meta().await.unwrap_err();
+
+        assert_eq!(error.status(), Some(status));
+        assert_eq!(error.code(), Some(expected));
+    }
+}
+
+#[tokio::test]
 async fn a_server_error_is_retried_then_succeeds() {
     let server = MockServer::start().await;
 

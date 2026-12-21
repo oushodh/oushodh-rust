@@ -29,7 +29,7 @@ const DEFAULT_MAX_RETRIES: u32 = 2;
 /// use std::time::{Duration, SystemTime};
 ///
 /// let params = oushodh::ListParams {
-///     limit: Some(500),
+///     limit: Some(10),
 ///     updated_since: Some(SystemTime::now() - Duration::from_secs(3600)),
 ///     ..Default::default()
 /// };
@@ -37,7 +37,7 @@ const DEFAULT_MAX_RETRIES: u32 = 2;
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListParams {
-    /// Medicines on one page, 1 to 500. The API's default is 100.
+    /// Medicines on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
     pub limit: Option<u32>,
     /// The `next` value from the page before. Leave it out for the first page.
     pub cursor: Option<String>,
@@ -61,7 +61,7 @@ pub struct ListParams {
 /// The parameters of List manufacturers. Every one is optional.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ManufacturerParams {
-    /// Manufacturers on one page, 1 to 500. The API's default is 100.
+    /// Manufacturers on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
     pub limit: Option<u32>,
     /// The `next` value from the page before. Leave it out for the first page.
     pub cursor: Option<String>,
@@ -73,11 +73,11 @@ pub struct ManufacturerParams {
 /// Optional parameters for an exact barcode lookup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BarcodeSearchParams {
-    /// Medicines on one page, 1 to 50. The API's default is 20.
+    /// Medicines on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
     pub limit: Option<u32>,
     /// Skip this many exact matches. The API's default is 0.
     pub offset: Option<u32>,
-    /// Include the manufacturer object. Currently `manufacturer` is the only supported value.
+    /// Include the manufacturer object. `manufacturer` is the only value, and it needs a paid plan.
     pub expand: Option<String>,
 }
 
@@ -269,12 +269,12 @@ impl Client {
         .boxed()
     }
 
-    /// Up to 100 medicines by ID in one call. A ref is an ID in any profile, an old ID or a UUID.
+    /// Up to 10 medicines by ID in one call. A ref is an ID in any profile, an old ID or a UUID.
     ///
     /// The answer keeps the order of `refs` and leaves out the monograph. A ref that names no
     /// medicine comes back with `medicine` set to `None` and an `error`, not as an `Err`. Each
     /// ref counts as one request against the minute and the month, so a batch fits in what is
-    /// left or is refused whole. With none or more than 100 refs the API answers `400`.
+    /// left or is refused whole. With none or more than 10 refs the API answers `400`.
     pub async fn lookup_medicines<S: AsRef<str>>(&self, refs: &[S]) -> Result<LookupResult> {
         let refs: Vec<&str> = refs.iter().map(AsRef::as_ref).collect();
         let body = serde_json::to_vec(&serde_json::json!({ "refs": refs }))?;
@@ -340,8 +340,8 @@ impl Client {
             .await
     }
 
-    /// The best matches for a person typing, best match first. `limit` is 1 to 50; the API's
-    /// default is 20.
+    /// The best matches for a person typing, best match first. `limit` is 1 to 10; the API's
+    /// default is 10.
     pub async fn search(&self, q: &str, limit: Option<u32>) -> Result<SearchResult> {
         let limit = limit.map(|l| l.to_string());
         let query = [("q", Some(q)), ("limit", limit.as_deref())];
