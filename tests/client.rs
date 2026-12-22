@@ -842,6 +842,22 @@ async fn list_medicines_sends_the_new_filters_only_when_set() {
         .unwrap();
 }
 
+#[test]
+fn a_medicine_reads_the_short_manufacturer_the_api_sends_by_default() {
+    let maker: oushodh::Manufacturer =
+        serde_json::from_value(json!({ "id": 7, "name": "Beximco Pharmaceuticals PLC." })).unwrap();
+
+    assert_eq!(
+        (maker.id, maker.name.as_str()),
+        (7, "Beximco Pharmaceuticals PLC.")
+    );
+    assert!(maker.names.is_empty());
+    assert_eq!(maker.dgda_listed, None);
+    assert_eq!(maker.medicines, None);
+    assert_eq!(maker.updated_at, None);
+    assert_eq!(maker.updated_at_time(), None);
+}
+
 #[tokio::test]
 async fn medicine_with_null_manufacturer_reads_as_none() {
     let server = MockServer::start().await;
@@ -979,7 +995,7 @@ async fn list_manufacturers_sends_its_parameters_and_reads_a_page() {
     assert_eq!(m.licence_non_bio.as_deref(), Some("123"));
     assert_eq!(m.about.as_ref().unwrap().paragraphs, ["A maker."]);
     assert!(!m.about.as_ref().unwrap().reviewed);
-    assert_eq!(m.medicines, 42);
+    assert_eq!(m.medicines, Some(42));
 }
 
 #[tokio::test]

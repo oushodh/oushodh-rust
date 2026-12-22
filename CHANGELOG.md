@@ -3,6 +3,12 @@
 All notable changes to this crate are written here. The crate follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Fixed: every answer with a medicine that has a manufacturer failed to decode. On a medicine the API sends only the
+  manufacturer's `id` and `name`, unless the request asks for `expand=manufacturer`.
+- Breaking: `Manufacturer::dgda_listed`, `medicines` and `updated_at` are `Option`s: `None` when the API leaves them out.
+
 ## 0.5.0 (21 Dec, 2026)
 
 - Added `search_with` and `SearchParams`: `offset` pages through the matches, and `form`, `manufacturer`, `medicine_type` and `dgda_listed` filter them. `search` is unchanged.

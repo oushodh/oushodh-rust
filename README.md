@@ -243,7 +243,7 @@ use oushodh::ManufacturerParams;
 
 # async fn run(client: oushodh::Client) -> oushodh::Result<()> {
 let maker = client.get_manufacturer(7).await?;
-println!("{}: {} medicines", maker.name, maker.medicines);
+println!("{}: {:?} medicines", maker.name, maker.medicines);
 
 let mut all = client.manufacturers(ManufacturerParams { limit: Some(10), ..Default::default() });
 
