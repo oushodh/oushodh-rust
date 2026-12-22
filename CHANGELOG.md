@@ -3,7 +3,7 @@
 All notable changes to this crate are written here. The crate follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.6.0 (22 Dec, 2026)
 
 - Fixed: every answer with a medicine that has a manufacturer failed to decode. On a medicine the API sends only the
   manufacturer's `id` and `name`, unless the request asks for `expand=manufacturer`.
