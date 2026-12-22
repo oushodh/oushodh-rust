@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use super::{Extra, Medicine};
 
 /// A manufacturer, as List manufacturers and Get a manufacturer answer it.
+///
+/// On a medicine the API sends only `id` and `name` unless the request asks for
+/// `expand=manufacturer`: every other field is then `None` and `names` is empty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Manufacturer {
@@ -11,9 +14,10 @@ pub struct Manufacturer {
     /// The name as the DGDA register spells it.
     pub name: String,
     /// Divisions and other spellings linked to this company.
+    #[serde(default)]
     pub names: Vec<ManufacturerName>,
     /// `true` when the DGDA company list names it.
-    pub dgda_listed: bool,
+    pub dgda_listed: Option<bool>,
     /// The address the DGDA company list gives.
     pub address: Option<String>,
     /// The licence number, from the DGDA list; traditional registers give one.
@@ -33,9 +37,9 @@ pub struct Manufacturer {
     /// A short profile in plain words, or `None` when there is none yet.
     pub about: Option<ManufacturerAbout>,
     /// How many medicines it makes, divisions included.
-    pub medicines: u64,
+    pub medicines: Option<u64>,
     /// When this record last changed, such as `2026-11-09T15:27:34Z`.
-    pub updated_at: String,
+    pub updated_at: Option<String>,
     /// Fields this version does not know.
     #[serde(flatten)]
     pub extra: Extra,
@@ -45,7 +49,7 @@ impl Manufacturer {
     /// `updated_at` as a time, to pass back as `updated_since`. `None` if the API ever sends it in
     /// another form.
     pub fn updated_at_time(&self) -> Option<std::time::SystemTime> {
-        super::time::parse(&self.updated_at)
+        super::time::parse(self.updated_at.as_deref()?)
     }
 }
 

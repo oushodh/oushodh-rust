@@ -21,7 +21,7 @@ Install it from crates.io. Add it to `Cargo.toml`, with Tokio to run it and `fut
 
 ```toml
 [dependencies]
-oushodh = "0.3"
+oushodh = "0.6"
 futures-util = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
@@ -243,7 +243,7 @@ use oushodh::ManufacturerParams;
 
 # async fn run(client: oushodh::Client) -> oushodh::Result<()> {
 let maker = client.get_manufacturer(7).await?;
-println!("{}: {} medicines", maker.name, maker.medicines);
+println!("{}: {:?} medicines", maker.name, maker.medicines);
 
 let mut all = client.manufacturers(ManufacturerParams { limit: Some(10), ..Default::default() });
 
