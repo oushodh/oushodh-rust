@@ -645,6 +645,7 @@ async fn quota_exceeded_is_never_retried() {
 async fn daily_429_codes_are_never_retried() {
     for (code, expected) in [
         ("daily_page_limit", ErrorCode::DailyPageLimit),
+        ("daily_search_limit", ErrorCode::DailySearchLimit),
         ("sweep_paused", ErrorCode::SweepPaused),
         ("daily_limit", ErrorCode::DailyLimit),
     ] {

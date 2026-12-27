@@ -25,6 +25,8 @@ pub enum ErrorCode {
     QuotaExceeded,
     /// A free or test key read more list pages than it may in one Bangladesh day.
     DailyPageLimit,
+    /// A free or test key ran more searches than it may in one Bangladesh day.
+    DailySearchLimit,
     /// A free or test key walked a whole list page by page. Paused until midnight in Bangladesh.
     SweepPaused,
     /// The key's daily reads are used up. Stop until midnight in Bangladesh.
@@ -84,7 +86,7 @@ pub enum Error {
     /// `404 not_found`.
     #[error("not found: {0}")]
     NotFound(ApiError),
-    /// Any `429`: `rate_limited`, `quota_exceeded`, `daily_page_limit`, `sweep_paused` or `daily_limit`.
+    /// Any `429`: `rate_limited`, `quota_exceeded`, `daily_page_limit`, `daily_search_limit`, `sweep_paused` or `daily_limit`.
     #[error("too many requests: {error}")]
     RateLimited {
         /// The error answer.
