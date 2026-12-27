@@ -232,9 +232,9 @@ for item in &result.items {
 
 ## Manufacturers
 
-`manufacturer` on a medicine is the full manufacturer object (`Option<Manufacturer>`, `None` when no manufacturer is
-linked), under its DGDA register name: read `medicine.manufacturer.as_ref().map(|m| m.name.as_str())`.
-`get_manufacturer()` reads one by ID, and a missing ID is `Error::NotFound`.
+`manufacturer` on a medicine holds the `id` and `name` (`Option<Manufacturer>`, `None` when no manufacturer is
+linked; the other fields are empty), under its DGDA register name: read `medicine.manufacturer.as_ref().map(|m| m.name.as_str())`.
+`get_manufacturer()`, on a paid plan, reads the whole object by ID, and a missing ID is `Error::NotFound`.
 `list_manufacturers()` pages like `list_medicines()`: `limit` 1 to 10 (10 by default), `cursor`, and `updated_since`.
 Only manufacturers with at least one medicine are listed, in ID order. `manufacturers()` is the stream that follows
 `next` to the end.
@@ -340,7 +340,7 @@ Every call returns `oushodh::Result<T>`. An error answer from the API carries it
 | `Error::Unauthorized` | 401    | `Unauthorized`                                                        |
 | `Error::Forbidden`    | 403    | `PlanRequired` or `PlanExpired`                                       |
 | `Error::NotFound`     | 404    | `NotFound`                                                            |
-| `Error::RateLimited`  | 429    | `RateLimited`, `QuotaExceeded`, `DailyPageLimit`, `SweepPaused` or `DailyLimit` |
+| `Error::RateLimited`  | 429    | `RateLimited`, `QuotaExceeded`, `DailyPageLimit`, `DailySearchLimit`, `SweepPaused` or `DailyLimit` |
 | `Error::Server`       | 5xx    | `Internal` or `Busy`                                                  |
 | `Error::Api`          | other  | any, such as `BodyTooLarge` on `413`                                  |
 | `Error::Timeout`      | none   | none: the request took too long    |

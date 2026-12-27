@@ -55,8 +55,8 @@ pub struct Medicine {
     pub strength: Option<String>,
     /// The generic name, such as `Paracetamol`.
     pub generic_name: Option<String>,
-    /// The manufacturer: the same object [`Client::get_manufacturer`](crate::Client::get_manufacturer)
-    /// answers, under its DGDA register name. `None` when no manufacturer is linked.
+    /// The manufacturer's `id` and `name`, under its DGDA register name;
+    /// [`Client::get_manufacturer`](crate::Client::get_manufacturer) reads the whole object. `None` when no manufacturer is linked.
     pub manufacturer: Option<Manufacturer>,
     /// When any field of this record last changed, such as `2026-11-09T15:27:34Z`. Sync uses it.
     pub last_updated: String,
