@@ -3,6 +3,11 @@
 All notable changes to this crate are written here. The crate follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- `ErrorCode::DailySearchLimit`: a free or test key reached its searches for the day. It is not retried.
+- Docs: the barcode call is in the list of methods, and the README says manufacturers.
+
 ## 0.6.0 (22 Dec, 2026)
 
 - Fixed: every answer with a medicine that has a manufacturer failed to decode. On a medicine the API sends only the

@@ -39,7 +39,7 @@
 //!
 //! A `429 rate_limited` waits the seconds in `Retry-After`, then tries again. A `5xx`, a timeout or
 //! a network error tries again after an exponential backoff with jitter. Other errors are never
-//! tried again. A `429 quota_exceeded`, `daily_page_limit`, `sweep_paused` or `daily_limit` returns at once, with [`Error::retry_after`] set. The default is 2 retries; see
+//! tried again. A `429 quota_exceeded`, `daily_page_limit`, `daily_search_limit`, `sweep_paused` or `daily_limit` returns at once, with [`Error::retry_after`] set. The default is 2 retries; see
 //! [`ClientBuilder::max_retries`].
 
 #![cfg_attr(docsrs, feature(doc_cfg))]

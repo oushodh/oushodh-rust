@@ -10,8 +10,9 @@ The official Rust client for the Oushodh API.
 
 ## What Oushodh is
 
-Oushodh serves Bangladesh medicine data over a REST API: brands, generics, prices and makers. Make a key in the member
-portal at [app.oushodh.dev](https://app.oushodh.dev), and read the docs at [oushodh.dev/docs](https://oushodh.dev/docs).
+Oushodh serves Bangladesh medicine data over a REST API: brands, generics, prices and manufacturers. Make a key in the
+member portal at [app.oushodh.dev](https://app.oushodh.dev), and read the docs at
+[oushodh.dev/docs](https://oushodh.dev/docs).
 
 The SDK is an async client on [reqwest](https://crates.io/crates/reqwest) with rustls. It needs Rust 1.85 or newer.
 
@@ -69,6 +70,7 @@ async fn main() -> oushodh::Result<()> {
 | `medicines(params)`       | `GET /v1/medicines`, each page | a stream of `Result<Medicine>`            |
 | `search(q, limit)`        | `GET /v1/medicines/search`     | `Result<SearchResult>`                    |
 | `search_with(q, &params)` | `GET /v1/medicines/search`     | `Result<SearchResult>`                    |
+| `search_by_barcode(code, params)` | `GET /v1/medicines/barcode` | `Result<SearchResult>` |
 | `lookup_medicines(&refs)` | `POST /v1/medicines/lookup`    | `Result<LookupResult>`                    |
 | `list_manufacturers(&params)` | `GET /v1/manufacturers`    | `Result<ManufacturerPage>`                |
 | `manufacturers(params)`   | `GET /v1/manufacturers`, each page | a stream of `Result<Manufacturer>`    |
@@ -376,8 +378,8 @@ whole account. On a plan, a test app's keys run at 10 a minute and share the pla
   `Error::RateLimited`, with the seconds in `retry_after()`.
 - When the month's requests are used up, the API answers `429 quota_exceeded` until the next month. The client never
   retries it. It returns `Error::RateLimited` at once, and `retry_after()` counts the seconds to the next month.
-- `429 daily_page_limit`, `429 sweep_paused` and `429 daily_limit` are not retried either. `retry_after()` counts the
-  seconds to midnight in Asia/Dhaka, up to 86,400. Stop, and read again the next day.
+- `429 daily_page_limit`, `429 daily_search_limit`, `429 sweep_paused` and `429 daily_limit` are not retried either.
+  `retry_after()` counts the seconds to midnight in Asia/Dhaka, up to 86,400. Stop, and read again the next day.
 - After a `5xx`, a network error or a timeout, the client backs off and tries again, up to `max_retries` times. Each
   wait is about twice the last, with a random part.
 - The client never retries a `400`, `401`, `403` or `404`: the same request gets the same answer.

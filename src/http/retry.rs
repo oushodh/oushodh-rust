@@ -55,6 +55,7 @@ mod tests {
         for code in [
             ErrorCode::QuotaExceeded,
             ErrorCode::DailyPageLimit,
+            ErrorCode::DailySearchLimit,
             ErrorCode::SweepPaused,
             ErrorCode::DailyLimit,
         ] {
