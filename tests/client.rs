@@ -95,7 +95,7 @@ async fn meta_sends_the_key_and_user_agent() {
 }
 
 #[tokio::test]
-async fn list_medicines_sends_every_parameter() {
+async fn list_medicines_full_sends_every_parameter() {
     let server = MockServer::start().await;
     let mut item = medicine(1);
 
@@ -110,6 +110,8 @@ async fn list_medicines_sends_every_parameter() {
         .and(query_param("generic", "Paracetamol"))
         .and(query_param("form", "Tablet"))
         .and(query_param("manufacturer", "7"))
+        .and(query_param("expand", "manufacturer"))
+        .and(query_param("view", "full"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "items": [item],
             "next": "def",
@@ -127,9 +129,10 @@ async fn list_medicines_sends_every_parameter() {
         generic: Some("Paracetamol".into()),
         form: Some("Tablet".into()),
         manufacturer: Some(7),
+        expand: Some("manufacturer".into()),
         ..Default::default()
     };
-    let page = client(&server).list_medicines(&params).await.unwrap();
+    let page = client(&server).list_medicines_full(&params).await.unwrap();
 
     assert_eq!(page.total, 7);
     assert_eq!(page.next.as_deref(), Some("def"));
@@ -138,7 +141,7 @@ async fn list_medicines_sends_every_parameter() {
 
     assert_eq!(maker.id, 7);
     assert_eq!(maker.name, "Beximco Pharmaceuticals PLC.");
-    assert_eq!(maker.names[0].name, "Beximco Pharma");
+    assert_eq!(maker.names.as_ref().unwrap()[0].name, "Beximco Pharma");
     assert_eq!(maker.about.as_ref().unwrap().paragraphs, ["A maker."]);
     assert_eq!(page.items[0].medicine_type, Some(MedicineType::Allopathic));
     assert_eq!(
@@ -268,6 +271,7 @@ async fn search_with_sends_offset_and_filters() {
         .and(query_param("manufacturer", "42"))
         .and(query_param("type", "allopathic"))
         .and(query_param("dgda_listed", "false"))
+        .and(query_param("expand", "manufacturer"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "items": [], "total": 0 })))
         .expect(1)
         .mount(&server)
@@ -283,6 +287,7 @@ async fn search_with_sends_offset_and_filters() {
                 manufacturer: Some(42),
                 medicine_type: Some(MedicineType::Allopathic),
                 dgda_listed: Some(false),
+                expand: Some("manufacturer".into()),
             },
         )
         .await
@@ -353,7 +358,11 @@ async fn display_brand_is_read_when_present_null_or_absent() {
         .mount(&server)
         .await;
 
-    let items = client(&server).search("priga", None).await.unwrap().items;
+    let items = client(&server)
+        .search_full("priga", &SearchParams::default())
+        .await
+        .unwrap()
+        .items;
     let shown: Vec<_> = items.iter().map(|m| m.display_brand.as_str()).collect();
 
     assert_eq!(shown, ["Priga", "", ""]);
@@ -852,11 +861,163 @@ fn a_medicine_reads_the_short_manufacturer_the_api_sends_by_default() {
         (maker.id, maker.name.as_str()),
         (7, "Beximco Pharmaceuticals PLC.")
     );
-    assert!(maker.names.is_empty());
+    assert_eq!(maker.names, None);
     assert_eq!(maker.dgda_listed, None);
     assert_eq!(maker.medicines, None);
     assert_eq!(maker.updated_at, None);
     assert_eq!(maker.updated_at_time(), None);
+}
+
+fn card(n: u32) -> Value {
+    json!({
+        "id": format!("MED-{n:06}"),
+        "uuid": format!("01a1ba6f-f4d6-7143-ac84-{n:012}"),
+        "product_name": "Napa 500 mg Tablet",
+        "brand": "Napa",
+        "strength": "500 mg",
+        "generic_name": "Paracetamol",
+        "manufacturer": { "id": 7, "name": "Beximco Pharmaceuticals PLC." },
+        "price": 1.2,
+        "price_per": "unit",
+        "product_image": null,
+        "last_updated": "2026-11-09T15:27:34Z"
+    })
+}
+
+#[tokio::test]
+async fn lists_and_search_read_cards_and_whole_records() {
+    let server = MockServer::start().await;
+
+    for route in ["/v1/medicines", "/v1/medicines/search"] {
+        Mock::given(path(route))
+            .and(query_param_is_missing("view"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "items": [card(1), medicine(2)], "next": null, "total": 2
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+
+    let listed: Vec<_> = client(&server)
+        .medicines(Default::default())
+        .try_collect()
+        .await
+        .unwrap();
+    let found = client(&server).search("napa", None).await.unwrap().items;
+
+    for items in [listed, found] {
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].price_per.as_deref(), Some("unit"));
+        // The card above leaves dosage_form out.
+        assert_eq!(items[0].dosage_form, None);
+        assert_eq!(items[1].dosage_form.as_deref(), Some("Tablet"));
+        assert_eq!(items[1].manufacturer.as_ref().unwrap().id, 7);
+    }
+}
+
+#[tokio::test]
+async fn list_manufacturers_reads_cards() {
+    let server = MockServer::start().await;
+
+    Mock::given(path("/v1/manufacturers"))
+        .and(query_param_is_missing("view"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [{
+                "id": 7,
+                "name": "Beximco Pharmaceuticals PLC.",
+                "medicine_type": null,
+                "medicines": 42,
+                "updated_at": "2026-11-09T15:27:34Z"
+            }],
+            "next": null,
+            "total": 1
+        })))
+        .mount(&server)
+        .await;
+
+    let page = client(&server)
+        .list_manufacturers(&Default::default())
+        .await
+        .unwrap();
+
+    assert_eq!((page.items[0].id, page.items[0].medicines), (7, 42));
+    assert_eq!(page.items[0].medicine_type, None);
+}
+
+#[tokio::test]
+async fn full_streams_ask_for_whole_records_on_every_page() {
+    let server = MockServer::start().await;
+
+    for (route, item) in [
+        ("/v1/medicines", medicine(1)),
+        ("/v1/manufacturers", manufacturer(1)),
+    ] {
+        Mock::given(path(route))
+            .and(query_param("view", "full"))
+            .and(query_param_is_missing("cursor"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "items": [&item], "next": "c1", "total": 2
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(path(route))
+            .and(query_param("view", "full"))
+            .and(query_param("cursor", "c1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "items": [&item], "next": null, "total": 2
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+
+    let client = client(&server);
+    let medicines: Vec<_> = client
+        .medicines_full(Default::default())
+        .try_collect()
+        .await
+        .unwrap();
+    let manufacturers: Vec<_> = client
+        .manufacturers_full(Default::default())
+        .try_collect()
+        .await
+        .unwrap();
+
+    assert_eq!((medicines.len(), manufacturers.len()), (2, 2));
+}
+
+#[tokio::test]
+async fn get_and_lookup_send_expand() {
+    let server = MockServer::start().await;
+
+    Mock::given(path("/v1/medicines/MED-000001"))
+        .and(query_param("expand", "manufacturer"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(medicine(1)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/medicines/lookup"))
+        .and(query_param("expand", "manufacturer"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "items": [] })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = client(&server);
+    let detail = client
+        .get_medicine_with("MED-000001", "manufacturer")
+        .await
+        .unwrap();
+
+    client
+        .lookup_medicines_with(&["MED-000001"], "manufacturer")
+        .await
+        .unwrap();
+
+    assert_eq!(detail.manufacturer.as_ref().unwrap().medicines, Some(42));
 }
 
 #[tokio::test]
@@ -966,7 +1127,7 @@ fn manufacturer(id: u32) -> Value {
 }
 
 #[tokio::test]
-async fn list_manufacturers_sends_its_parameters_and_reads_a_page() {
+async fn list_manufacturers_full_sends_its_parameters_and_reads_a_page() {
     let server = MockServer::start().await;
 
     Mock::given(method("GET"))
@@ -974,6 +1135,7 @@ async fn list_manufacturers_sends_its_parameters_and_reads_a_page() {
         .and(query_param("limit", "2"))
         .and(query_param("cursor", "abc"))
         .and(query_param("updated_since", "2026-11-08T09:30:00Z"))
+        .and(query_param("view", "full"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "items": [manufacturer(7)], "next": "def", "total": 9
         })))
@@ -986,12 +1148,15 @@ async fn list_manufacturers_sends_its_parameters_and_reads_a_page() {
         cursor: Some("abc".into()),
         updated_since: Some(nov_8()),
     };
-    let page = client(&server).list_manufacturers(&params).await.unwrap();
+    let page = client(&server)
+        .list_manufacturers_full(&params)
+        .await
+        .unwrap();
     let m = &page.items[0];
 
     assert_eq!((page.total, page.next.as_deref()), (9, Some("def")));
     assert_eq!(m.id, 7);
-    assert_eq!(m.names[0].role, "name");
+    assert_eq!(m.names.as_ref().unwrap()[0].role, "name");
     assert_eq!(m.licence, None);
     assert_eq!(m.licence_non_bio.as_deref(), Some("123"));
     assert_eq!(m.about.as_ref().unwrap().paragraphs, ["A maker."]);

@@ -2,10 +2,38 @@ use serde::{Deserialize, Serialize};
 
 use super::{Extra, Medicine};
 
-/// A manufacturer, as List manufacturers and Get a manufacturer answer it.
+/// The short record of a manufacturer that lists give.
+/// [`Client::get_manufacturer`](crate::Client::get_manufacturer) has the rest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ManufacturerCard {
+    /// The manufacturer's ID. It stays the same from one data update to the next.
+    pub id: u64,
+    /// The name as the DGDA register spells it.
+    pub name: String,
+    /// The register that lists it, such as `allopathic` or `herbal`.
+    pub medicine_type: Option<String>,
+    /// How many medicines it makes, divisions included.
+    pub medicines: u64,
+    /// When this record last changed, such as `2026-11-09T15:27:34Z`.
+    pub updated_at: String,
+    /// Every other field the API sent.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl ManufacturerCard {
+    /// `updated_at` as a time, to pass back as `updated_since`. `None` if the API ever sends it in
+    /// another form.
+    pub fn updated_at_time(&self) -> Option<std::time::SystemTime> {
+        super::time::parse(&self.updated_at)
+    }
+}
+
+/// The whole record of a manufacturer.
 ///
 /// On a medicine the API sends only `id` and `name` unless the request asks for
-/// `expand=manufacturer`: every other field is then `None` and `names` is empty.
+/// `expand=manufacturer`: every other field is then `None`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Manufacturer {
@@ -14,8 +42,7 @@ pub struct Manufacturer {
     /// The name as the DGDA register spells it.
     pub name: String,
     /// Divisions and other spellings linked to this company.
-    #[serde(default)]
-    pub names: Vec<ManufacturerName>,
+    pub names: Option<Vec<ManufacturerName>>,
     /// `true` when the DGDA company list names it.
     pub dgda_listed: Option<bool>,
     /// The address the DGDA company list gives.
@@ -72,21 +99,6 @@ pub struct ManufacturerAbout {
     /// `false` while no person has checked the text. A model writes it from the manufacturer's
     /// public pages.
     pub reviewed: bool,
-}
-
-/// One page of List manufacturers.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ManufacturerPage {
-    /// The manufacturers on this page.
-    pub items: Vec<Manufacturer>,
-    /// Pass it back as `cursor` for the next page. `None` on the last page.
-    pub next: Option<String>,
-    /// How many manufacturers match, across all pages.
-    pub total: u64,
-    /// Fields this version does not know.
-    #[serde(flatten)]
-    pub extra: Extra,
 }
 
 /// The answer of Look up many medicines: one item per ref, in the order sent.

@@ -6,7 +6,53 @@ fn null_as_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Er
     Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
 }
 
-/// One medicine: one brand in one strength and dosage form.
+/// The short record of a medicine that lists and name search give.
+/// [`Client::get_medicine`](crate::Client::get_medicine) has the rest.
+///
+/// Never show `price` without `price_per`: both are `None` when the medicine has a price for each
+/// size.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct MedicineCard {
+    /// The medicine's ID in your account's ID profile, such as `MED-012933`.
+    pub id: String,
+    /// The key that never changes. Store it to match a medicine across syncs.
+    pub uuid: String,
+    /// Brand, strength and dosage form together, such as `Napa 500 mg Tablet`.
+    pub product_name: String,
+    /// The brand, such as `Napa`.
+    pub brand: String,
+    /// The strength, such as `500 mg`.
+    pub strength: Option<String>,
+    /// The dosage form, such as `Tablet`.
+    pub dosage_form: Option<String>,
+    /// The generic name, such as `Paracetamol`.
+    pub generic_name: Option<String>,
+    /// The manufacturer's `id` and `name`, or the whole object with `expand`. `None` when no
+    /// manufacturer is linked.
+    pub manufacturer: Option<Manufacturer>,
+    /// MRP in BDT of what `price_per` names.
+    pub price: Option<f64>,
+    /// What `price` buys: `unit`, `strip`, or the pack as its source names it.
+    pub price_per: Option<String>,
+    /// The address of the medicine's picture. `None` when there is none.
+    pub product_image: Option<String>,
+    /// When any field of this record last changed, such as `2026-11-09T15:27:34Z`. Sync uses it.
+    pub last_updated: String,
+    /// Every other field the API sent.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl MedicineCard {
+    /// `last_updated` as a time, to pass back as `updated_since`. `None` if the API ever sends it in
+    /// another form.
+    pub fn last_updated_at(&self) -> Option<std::time::SystemTime> {
+        super::time::parse(&self.last_updated)
+    }
+}
+
+/// The whole record of one medicine: one brand in one strength and dosage form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Medicine {
@@ -55,8 +101,8 @@ pub struct Medicine {
     pub strength: Option<String>,
     /// The generic name, such as `Paracetamol`.
     pub generic_name: Option<String>,
-    /// The manufacturer's `id` and `name`, under its DGDA register name;
-    /// [`Client::get_manufacturer`](crate::Client::get_manufacturer) reads the whole object. `None` when no manufacturer is linked.
+    /// The manufacturer's `id` and `name`, under its DGDA register name, or the whole object with
+    /// `expand`; [`Client::get_manufacturer`](crate::Client::get_manufacturer) reads the whole object. `None` when no manufacturer is linked.
     pub manufacturer: Option<Manufacturer>,
     /// When any field of this record last changed, such as `2026-11-09T15:27:34Z`. Sync uses it.
     pub last_updated: String,

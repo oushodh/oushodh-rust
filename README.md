@@ -22,7 +22,7 @@ Install it from crates.io. Add it to `Cargo.toml`, with Tokio to run it and `fut
 
 ```toml
 [dependencies]
-oushodh = "0.6"
+oushodh = "0.7"
 futures-util = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
@@ -63,21 +63,21 @@ async fn main() -> oushodh::Result<()> {
 `Client::new("oush_...")` takes the key directly. With no key and no `OUSHODH_API_KEY`, both return
 `Error::MissingKey`.
 
-| Method                    | Route                          | Returns                                   |
-| ------------------------- | ------------------------------ | ----------------------------------------- |
-| `meta()`                  | `GET /v1/meta`                 | `Result<Meta>`                            |
-| `list_medicines(&params)` | `GET /v1/medicines`            | `Result<Page>`                            |
-| `medicines(params)`       | `GET /v1/medicines`, each page | a stream of `Result<Medicine>`            |
-| `search(q, limit)`        | `GET /v1/medicines/search`     | `Result<SearchResult>`                    |
-| `search_with(q, &params)` | `GET /v1/medicines/search`     | `Result<SearchResult>`                    |
-| `search_by_barcode(code, params)` | `GET /v1/medicines/barcode` | `Result<SearchResult>` |
-| `lookup_medicines(&refs)` | `POST /v1/medicines/lookup`    | `Result<LookupResult>`                    |
-| `list_manufacturers(&params)` | `GET /v1/manufacturers`    | `Result<ManufacturerPage>`                |
-| `manufacturers(params)`   | `GET /v1/manufacturers`, each page | a stream of `Result<Manufacturer>`    |
-| `get_manufacturer(id)`    | `GET /v1/manufacturers/{id}`   | `Result<Manufacturer>`                    |
-| `get_medicine(ref)`       | `GET /v1/medicines/{ref}`      | `Result<MedicineDetail>`                  |
-| `image_url(file)`         | none                           | the picture's address                     |
-| `get_image(file)`         | `GET /v1/images/{file}`        | `Result<Vec<u8>>`, the bytes              |
+| Method                            | Route                              | Returns                                |
+| --------------------------------- | ---------------------------------- | -------------------------------------- |
+| `meta()`                          | `GET /v1/meta`                     | `Result<Meta>`                         |
+| `list_medicines(&params)`         | `GET /v1/medicines`                | `Result<Page<MedicineCard>>`           |
+| `medicines(params)`               | `GET /v1/medicines`, each page     | a stream of `Result<MedicineCard>`     |
+| `search(q, limit)`                | `GET /v1/medicines/search`         | `Result<SearchResult<MedicineCard>>`   |
+| `search_with(q, &params)`         | `GET /v1/medicines/search`         | `Result<SearchResult<MedicineCard>>`   |
+| `search_by_barcode(code, params)` | `GET /v1/medicines/barcode`        | `Result<SearchResult<Medicine>>`       |
+| `lookup_medicines(&refs)`         | `POST /v1/medicines/lookup`        | `Result<LookupResult>`                 |
+| `list_manufacturers(&params)`     | `GET /v1/manufacturers`            | `Result<Page<ManufacturerCard>>`       |
+| `manufacturers(params)`           | `GET /v1/manufacturers`, each page | a stream of `Result<ManufacturerCard>` |
+| `get_manufacturer(id)`            | `GET /v1/manufacturers/{id}`       | `Result<Manufacturer>`                 |
+| `get_medicine(ref)`               | `GET /v1/medicines/{ref}`          | `Result<MedicineDetail>`               |
+| `image_url(file)`                 | none                               | the picture's address                  |
+| `get_image(file)`                 | `GET /v1/images/{file}`            | `Result<Vec<u8>>`, the bytes           |
 
 `meta()` names your account and counts the medicines your plan reads. Call it to check that a key works.
 
@@ -86,6 +86,33 @@ ID, and its `monograph`.
 
 Fields keep their API names, such as `product_name`. A value no source gives is `None`. `/v1` only gains fields, and
 fields this version does not know are kept in each object's `extra` map.
+
+## Short and whole records
+
+Lists and name search give a short record for each medicine, a `MedicineCard`: `id`, `uuid`, `product_name`, `brand`,
+`strength`, `dosage_form`, `generic_name`, `manufacturer`, `price`, `price_per`, `product_image` and `last_updated`.
+Never show `price` without `price_per`. A `ManufacturerCard` has `id`, `name`, `medicine_type`, `medicines` and
+`updated_at`.
+
+`get_medicine()`, `lookup_medicines()` and `search_by_barcode()` give whole medicines on every plan. On a paid plan
+`list_medicines_full()`, `medicines_full()`, `search_full()`, `list_manufacturers_full()` and `manufacturers_full()`
+give whole records. They take the same params. A free key gets `403 plan_required`.
+
+A medicine's `manufacturer` has its `id` and `name`; its other fields are `None`. On a paid plan, `expand` set to
+`manufacturer` gives the whole manufacturer.
+
+```rust,no_run
+use oushodh::SearchParams;
+
+# async fn run(client: oushodh::Client) -> oushodh::Result<()> {
+let params = SearchParams { expand: Some("manufacturer".into()), ..Default::default() };
+let whole = client.search_full("napa", &params).await?;
+let one = client.get_medicine_with("MED-012933", "manufacturer").await?;
+let many = client.lookup_medicines_with(&["MED-012933"], "manufacturer").await?;
+# let _ = (whole, one, many);
+# Ok(())
+# }
+```
 
 ## Search by barcode
 
@@ -233,7 +260,7 @@ for item in &result.items {
 ## Manufacturers
 
 `manufacturer` on a medicine holds the `id` and `name` (`Option<Manufacturer>`, `None` when no manufacturer is
-linked; the other fields are empty), under its DGDA register name: read `medicine.manufacturer.as_ref().map(|m| m.name.as_str())`.
+linked; the other fields are `None` without `expand`), under its DGDA register name: read `medicine.manufacturer.as_ref().map(|m| m.name.as_str())`.
 `get_manufacturer()`, on a paid plan, reads the whole object by ID, and a missing ID is `Error::NotFound`.
 `list_manufacturers()` pages like `list_medicines()`: `limit` 1 to 10 (10 by default), `cursor`, and `updated_since`.
 Only manufacturers with at least one medicine are listed, in ID order. `manufacturers()` is the stream that follows
@@ -244,21 +271,21 @@ use futures_util::TryStreamExt;
 use oushodh::ManufacturerParams;
 
 # async fn run(client: oushodh::Client) -> oushodh::Result<()> {
-let maker = client.get_manufacturer(7).await?;
-println!("{}: {:?} medicines", maker.name, maker.medicines);
+let manufacturer = client.get_manufacturer(7).await?;
+println!("{}: {:?} medicines", manufacturer.name, manufacturer.medicines);
 
 let mut all = client.manufacturers(ManufacturerParams { limit: Some(10), ..Default::default() });
 
-while let Some(maker) = all.try_next().await? {
-    println!("{} {}", maker.id, maker.name);
+while let Some(manufacturer) = all.try_next().await? {
+    println!("{} {}", manufacturer.id, manufacturer.name);
 }
 # Ok(())
 # }
 ```
 
-`names` lists the divisions (`role` `division`) and other spellings (`role` `name`) linked to the company. `about` is a
-short profile, or `None`; while `about.reviewed` is `false`, no person has checked the text. Every other field is
-`None` when the DGDA list does not give it.
+On the whole record, `names` lists the divisions (`role` `division`) and other spellings (`role` `name`) linked to the
+company. `about` is a short profile, or `None`; while `about.reviewed` is `false`, no person has checked the text.
+Every other field is `None` when the DGDA list does not give it.
 
 ## Keeping a copy in sync
 
@@ -300,8 +327,8 @@ while let Some(medicine) = changed.try_next().await? {
 
 ## Images
 
-`product_image` is the address of the medicine's picture, or `None`. `images` lists every picture, `product_image`
-first. An address under `/v1/images/` is a copy Oushodh keeps. It needs no key, so an `<img>` tag can show it, and it
+`product_image` is the address of the medicine's picture, or `None`. On a whole medicine,
+`images` lists every picture, `product_image` first. An address under `/v1/images/` is a copy Oushodh keeps. It needs no key, so an `<img>` tag can show it, and it
 never changes. Any other address belongs to the source, and it can move or be removed.
 
 `get_image()` takes the file name, not the whole address, and sends no key:

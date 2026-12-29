@@ -15,9 +15,9 @@ use serde_json::{Map, Value};
 
 pub use manufacturer::{
     LookupError, LookupErrorCode, LookupItem, LookupResult, Manufacturer, ManufacturerAbout,
-    ManufacturerName, ManufacturerPage,
+    ManufacturerCard, ManufacturerName,
 };
-pub use medicine::{Medicine, MedicineDetail, MedicineType};
+pub use medicine::{Medicine, MedicineCard, MedicineDetail, MedicineType};
 pub use meta::Meta;
 pub use monograph::Monograph;
 pub use page::{Page, SearchResult};
