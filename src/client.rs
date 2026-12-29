@@ -10,8 +10,8 @@ use crate::error::{Error, Result};
 use crate::http::Transport;
 use crate::models::time;
 use crate::models::{
-    LookupResult, Manufacturer, ManufacturerPage, Medicine, MedicineDetail, MedicineType, Meta,
-    Page, SearchResult,
+    LookupResult, Manufacturer, ManufacturerCard, Medicine, MedicineCard, MedicineDetail,
+    MedicineType, Meta, Page, SearchResult,
 };
 
 /// The address of the hosted API.
@@ -22,6 +22,7 @@ pub const API_KEY_ENV: &str = "OUSHODH_API_KEY";
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_MAX_RETRIES: u32 = 2;
+const FULL: Option<&str> = Some("full");
 
 /// The parameters of List medicines. Every one is optional.
 ///
@@ -42,7 +43,7 @@ pub struct ListParams {
     /// The `next` value from the page before. Leave it out for the first page.
     pub cursor: Option<String>,
     /// Only medicines changed at or after this time, oldest change first. It is sent in UTC to
-    /// the whole second, like `2026-11-08T09:30:00Z`. [`Medicine::last_updated_at`] reads a
+    /// the whole second, like `2026-11-08T09:30:00Z`. [`MedicineCard::last_updated_at`] reads a
     /// medicine's time in this form.
     pub updated_since: Option<SystemTime>,
     /// Only medicines whose brand, generic or manufacturer starts with these words, or whose ID
@@ -60,6 +61,9 @@ pub struct ListParams {
     pub medicine_type: Option<MedicineType>,
     /// `Some(true)`: only medicines on the DGDA register. `Some(false)`: only those not on it.
     pub dgda_listed: Option<bool>,
+    /// `manufacturer` gives each medicine's whole manufacturer in place of its `id` and `name`. It
+    /// needs a paid plan.
+    pub expand: Option<String>,
 }
 
 /// The parameters of Search medicines. Every one is optional.
@@ -77,6 +81,9 @@ pub struct SearchParams {
     pub medicine_type: Option<MedicineType>,
     /// `Some(true)`: only medicines on the DGDA register. `Some(false)`: only those not on it.
     pub dgda_listed: Option<bool>,
+    /// `manufacturer` gives each medicine's whole manufacturer in place of its `id` and `name`. It
+    /// needs a paid plan.
+    pub expand: Option<String>,
 }
 
 /// The parameters of List manufacturers. Every one is optional.
@@ -232,9 +239,22 @@ impl Client {
         self.get_json(self.url(&["v1", "meta"], &[])).await
     }
 
-    /// One page of medicines, in the order of their permanent number, or oldest change first with
-    /// `updated_since`.
-    pub async fn list_medicines(&self, params: &ListParams) -> Result<Page> {
+    /// One page of medicines as short records, in the order of their permanent number, or oldest
+    /// change first with `updated_since`.
+    pub async fn list_medicines(&self, params: &ListParams) -> Result<Page<MedicineCard>> {
+        self.medicine_page(params, None).await
+    }
+
+    /// [`list_medicines`](Self::list_medicines) with whole records. It needs a paid plan.
+    pub async fn list_medicines_full(&self, params: &ListParams) -> Result<Page<Medicine>> {
+        self.medicine_page(params, FULL).await
+    }
+
+    async fn medicine_page<T: DeserializeOwned>(
+        &self,
+        params: &ListParams,
+        view: Option<&str>,
+    ) -> Result<Page<T>> {
         let limit = params.limit.map(|l| l.to_string());
         let since = params.updated_since.map(time::format);
         let manufacturer = params.manufacturer.map(|m| m.to_string());
@@ -252,12 +272,14 @@ impl Client {
                 params.medicine_type.and_then(MedicineType::as_query),
             ),
             ("dgda_listed", dgda_listed.as_deref()),
+            ("expand", params.expand.as_deref()),
+            ("view", view),
         ];
 
         self.get_json(self.url(&["v1", "medicines"], &query)).await
     }
 
-    /// Every medicine that matches `params`, page after page to the end.
+    /// Every medicine that matches `params`, as short records, page after page to the end.
     ///
     /// Each page is one request. The stream ends after the first error. It is boxed, so it can be
     /// polled with `try_next` without pinning it first.
@@ -272,28 +294,33 @@ impl Client {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn medicines(&self, params: ListParams) -> BoxStream<'static, Result<Medicine>> {
+    pub fn medicines(&self, params: ListParams) -> BoxStream<'static, Result<MedicineCard>> {
         let client = self.clone();
 
-        stream::try_unfold(Some(params), move |state| {
+        all(params.cursor.clone(), move |cursor| {
             let client = client.clone();
+            let params = ListParams {
+                cursor,
+                ..params.clone()
+            };
 
-            async move {
-                let Some(params) = state else {
-                    return Ok::<_, Error>(None);
-                };
-                let page = client.list_medicines(&params).await?;
-                let next = page.next.map(|cursor| ListParams {
-                    cursor: Some(cursor),
-                    ..params
-                });
-
-                Ok(Some((page.items, next)))
-            }
+            async move { client.list_medicines(&params).await }
         })
-        .map_ok(|items| stream::iter(items.into_iter().map(Ok)))
-        .try_flatten()
-        .boxed()
+    }
+
+    /// [`medicines`](Self::medicines) with whole records. It needs a paid plan.
+    pub fn medicines_full(&self, params: ListParams) -> BoxStream<'static, Result<Medicine>> {
+        let client = self.clone();
+
+        all(params.cursor.clone(), move |cursor| {
+            let client = client.clone();
+            let params = ListParams {
+                cursor,
+                ..params.clone()
+            };
+
+            async move { client.list_medicines_full(&params).await }
+        })
     }
 
     /// Up to 10 medicines by ID in one call. A ref is an ID in any profile, an old ID or a UUID.
@@ -303,60 +330,103 @@ impl Client {
     /// ref counts as one request against the minute and the month, so a batch fits in what is
     /// left or is refused whole. With none or more than 10 refs the API answers `400`.
     pub async fn lookup_medicines<S: AsRef<str>>(&self, refs: &[S]) -> Result<LookupResult> {
+        self.lookup(refs, None).await
+    }
+
+    /// [`lookup_medicines`](Self::lookup_medicines) with `expand`: `manufacturer` gives each whole
+    /// manufacturer. It needs a paid plan.
+    pub async fn lookup_medicines_with<S: AsRef<str>>(
+        &self,
+        refs: &[S],
+        expand: &str,
+    ) -> Result<LookupResult> {
+        self.lookup(refs, Some(expand)).await
+    }
+
+    async fn lookup<S: AsRef<str>>(
+        &self,
+        refs: &[S],
+        expand: Option<&str>,
+    ) -> Result<LookupResult> {
         let refs: Vec<&str> = refs.iter().map(AsRef::as_ref).collect();
         let body = serde_json::to_vec(&serde_json::json!({ "refs": refs }))?;
-        let url = self.url(&["v1", "medicines", "lookup"], &[]);
+        let url = self.url(&["v1", "medicines", "lookup"], &[("expand", expand)]);
         let answer = self.inner.transport.post_json(url, body).await?;
 
         Ok(serde_json::from_slice(&answer)?)
     }
 
-    /// One page of manufacturers with at least one medicine, in ID order, or oldest change first
-    /// with `updated_since`.
+    /// One page of manufacturers with at least one medicine, as short records in ID order, or oldest
+    /// change first with `updated_since`.
     pub async fn list_manufacturers(
         &self,
         params: &ManufacturerParams,
-    ) -> Result<ManufacturerPage> {
+    ) -> Result<Page<ManufacturerCard>> {
+        self.manufacturer_page(params, None).await
+    }
+
+    /// [`list_manufacturers`](Self::list_manufacturers) with whole records.
+    pub async fn list_manufacturers_full(
+        &self,
+        params: &ManufacturerParams,
+    ) -> Result<Page<Manufacturer>> {
+        self.manufacturer_page(params, FULL).await
+    }
+
+    async fn manufacturer_page<T: DeserializeOwned>(
+        &self,
+        params: &ManufacturerParams,
+        view: Option<&str>,
+    ) -> Result<Page<T>> {
         let limit = params.limit.map(|l| l.to_string());
         let since = params.updated_since.map(time::format);
         let query = [
             ("limit", limit.as_deref()),
             ("cursor", params.cursor.as_deref()),
             ("updated_since", since.as_deref()),
+            ("view", view),
         ];
 
         self.get_json(self.url(&["v1", "manufacturers"], &query))
             .await
     }
 
-    /// Every manufacturer that matches `params`, page after page to the end.
+    /// Every manufacturer that matches `params`, as short records, page after page to the end.
     ///
     /// Each page is one request. The stream ends after the first error.
     pub fn manufacturers(
         &self,
         params: ManufacturerParams,
+    ) -> BoxStream<'static, Result<ManufacturerCard>> {
+        let client = self.clone();
+
+        all(params.cursor.clone(), move |cursor| {
+            let client = client.clone();
+            let params = ManufacturerParams {
+                cursor,
+                ..params.clone()
+            };
+
+            async move { client.list_manufacturers(&params).await }
+        })
+    }
+
+    /// [`manufacturers`](Self::manufacturers) with whole records.
+    pub fn manufacturers_full(
+        &self,
+        params: ManufacturerParams,
     ) -> BoxStream<'static, Result<Manufacturer>> {
         let client = self.clone();
 
-        stream::try_unfold(Some(params), move |state| {
+        all(params.cursor.clone(), move |cursor| {
             let client = client.clone();
+            let params = ManufacturerParams {
+                cursor,
+                ..params.clone()
+            };
 
-            async move {
-                let Some(params) = state else {
-                    return Ok::<_, Error>(None);
-                };
-                let page = client.list_manufacturers(&params).await?;
-                let next = page.next.map(|cursor| ManufacturerParams {
-                    cursor: Some(cursor),
-                    ..params
-                });
-
-                Ok(Some((page.items, next)))
-            }
+            async move { client.list_manufacturers_full(&params).await }
         })
-        .map_ok(|items| stream::iter(items.into_iter().map(Ok)))
-        .try_flatten()
-        .boxed()
     }
 
     /// One manufacturer by its ID, such as a medicine's `manufacturer.id`.
@@ -367,9 +437,9 @@ impl Client {
             .await
     }
 
-    /// The best matches for a person typing, best match first. `limit` is 1 to 10; the API's
-    /// default is 10.
-    pub async fn search(&self, q: &str, limit: Option<u32>) -> Result<SearchResult> {
+    /// The best matches for a person typing, as short records, best match first. `limit` is 1 to 10;
+    /// the API's default is 10.
+    pub async fn search(&self, q: &str, limit: Option<u32>) -> Result<SearchResult<MedicineCard>> {
         self.search_with(
             q,
             &SearchParams {
@@ -381,7 +451,29 @@ impl Client {
     }
 
     /// [`search`](Self::search) with paging and filters. Page on by adding `limit` to `offset`.
-    pub async fn search_with(&self, q: &str, params: &SearchParams) -> Result<SearchResult> {
+    pub async fn search_with(
+        &self,
+        q: &str,
+        params: &SearchParams,
+    ) -> Result<SearchResult<MedicineCard>> {
+        self.search_page(q, params, None).await
+    }
+
+    /// [`search_with`](Self::search_with) with whole records. It needs a paid plan.
+    pub async fn search_full(
+        &self,
+        q: &str,
+        params: &SearchParams,
+    ) -> Result<SearchResult<Medicine>> {
+        self.search_page(q, params, FULL).await
+    }
+
+    async fn search_page<T: DeserializeOwned>(
+        &self,
+        q: &str,
+        params: &SearchParams,
+        view: Option<&str>,
+    ) -> Result<SearchResult<T>> {
         let limit = params.limit.map(|v| v.to_string());
         let offset = params.offset.map(|v| v.to_string());
         let manufacturer = params.manufacturer.map(|v| v.to_string());
@@ -397,18 +489,21 @@ impl Client {
                 params.medicine_type.and_then(MedicineType::as_query),
             ),
             ("dgda_listed", dgda_listed.as_deref()),
+            ("expand", params.expand.as_deref()),
+            ("view", view),
         ];
 
         self.get_json(self.url(&["v1", "medicines", "search"], &query))
             .await
     }
 
-    /// Find exact GTIN matches. The API validates the check digit and returns reviewed package matches only.
+    /// Find exact GTIN matches. The API validates the check digit and returns reviewed package matches only,
+    /// always as whole records.
     pub async fn search_by_barcode(
         &self,
         code: &str,
         params: BarcodeSearchParams,
-    ) -> Result<SearchResult> {
+    ) -> Result<SearchResult<Medicine>> {
         let limit = params.limit.map(|value| value.to_string());
         let offset = params.offset.map(|value| value.to_string());
         let query = [
@@ -425,6 +520,13 @@ impl Client {
     /// One medicine with its medical text, by its ID in any profile, an old ID, or its UUID.
     pub async fn get_medicine(&self, id: &str) -> Result<MedicineDetail> {
         self.get_json(self.url(&["v1", "medicines", id], &[])).await
+    }
+
+    /// [`get_medicine`](Self::get_medicine) with `expand`: `manufacturer` gives the whole
+    /// manufacturer. It needs a paid plan.
+    pub async fn get_medicine_with(&self, id: &str, expand: &str) -> Result<MedicineDetail> {
+        self.get_json(self.url(&["v1", "medicines", id], &[("expand", Some(expand))]))
+            .await
     }
 
     /// The address of a picture, such as the file name at the end of `product_image`.
@@ -464,4 +566,27 @@ impl Client {
 
         Ok(serde_json::from_slice(&body)?)
     }
+}
+
+fn all<T, F, Fut>(cursor: Option<String>, list: F) -> BoxStream<'static, Result<T>>
+where
+    T: Send + 'static,
+    F: Fn(Option<String>) -> Fut + Send + 'static,
+    Fut: Future<Output = Result<Page<T>>> + Send + 'static,
+{
+    stream::try_unfold(Some(cursor), move |state| {
+        let page = state.map(&list);
+
+        async move {
+            let Some(page) = page else {
+                return Ok::<_, Error>(None);
+            };
+            let page = page.await?;
+
+            Ok(Some((page.items, page.next.map(Some))))
+        }
+    })
+    .map_ok(|items| stream::iter(items.into_iter().map(Ok)))
+    .try_flatten()
+    .boxed()
 }

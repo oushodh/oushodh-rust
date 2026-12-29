@@ -57,8 +57,8 @@ pub use client::{
 pub use error::{ApiError, Error, ErrorCode, Result};
 pub use models::{
     LookupError, LookupErrorCode, LookupItem, LookupResult, Manufacturer, ManufacturerAbout,
-    ManufacturerName, ManufacturerPage, Medicine, MedicineDetail, MedicineType, Meta, Monograph,
-    Page, SearchResult,
+    ManufacturerCard, ManufacturerName, Medicine, MedicineCard, MedicineDetail, MedicineType, Meta,
+    Monograph, Page, SearchResult,
 };
 
 #[cfg(doctest)]

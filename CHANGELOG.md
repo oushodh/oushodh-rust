@@ -3,7 +3,17 @@
 All notable changes to this crate are written here. The crate follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.7.0 (29 Dec, 2026)
+
+- Breaking: `list_medicines`, `medicines`, `search` and `search_with` give the new `MedicineCard`, and `list_manufacturers` and `manufacturers` the new `ManufacturerCard`: the short records the API sends by default. API spec 1.20.0. Version 0.6.0 cannot decode them.
+- Breaking: `Page` and `SearchResult` take the type of their items, such as `Page<MedicineCard>`. `Page<ManufacturerCard>` replaces `ManufacturerPage`.
+- Breaking: `Manufacturer::names` is an `Option`: `None` when the API leaves it out.
+- Breaking: `ListParams` and `SearchParams` gain `expand`. `manufacturer` gives the whole manufacturer, on a paid plan.
+- Added `list_medicines_full`, `medicines_full`, `search_full`, `list_manufacturers_full` and `manufacturers_full` for whole records, on a paid plan.
+- Added `get_medicine_with` and `lookup_medicines_with`, which take `expand`.
+
+How to upgrade: `brand`, `strength`, `dosage_form`, `price`, `price_per`, `product_image` and the IDs are on the card.
+For more, get one medicine with `get_medicine`, or call the `_full` method on a paid plan.
 
 - `ErrorCode::DailySearchLimit`: a free or test key reached its searches for the day. It is not retried.
 - Docs: the barcode call is in the list of methods, and the README says manufacturers.
